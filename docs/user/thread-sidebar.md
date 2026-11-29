@@ -359,6 +359,21 @@ unarchiving the thread brings them back.
 On mobile, a thread lists its side chats above the composer. Tap one to open it and
 answer its questions.
 
+## Board
+
+The board shows every thread you have not settled, across projects, in four columns:
+**Snoozed**, **Working**, **Needs action** for approvals, questions, failed runs, and
+plans ready to implement, and **Review** for finished work. On web and desktop, open it
+with **Board** at the bottom of the sidebar or **Open board** in the command palette.
+Filter it by project, or by title and branch. The board is not available on mobile.
+
+Click a card to open its thread beside the board, where you can reply, approve, or
+answer. Each card can settle, snooze, or wake its thread. **Board chat** opens a message box
+beside the board; your first message starts a thread in the project you filtered to, or in
+your default project. In a project whose new threads start in a worktree, a board chat
+starts in **Supervised** and works in the project's folder, so it asks before changing
+files.
+
 ## Snooze until later
 
 To change the choices in the snooze menu, open **Settings → Threads → Snooze options**.
