@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import {
   EnvironmentId,
@@ -177,6 +178,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     refresh: state.fileRefresh,
   }),
   getOptimisticProjectFileQueryData: () => state.optimistic,
+  getProjectFileContents: () => state.optimistic?.contents ?? state.file?.contents,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
@@ -238,16 +240,19 @@ function setup() {
   };
 }
 
+// Writable Markdown opens in the source editor; read-only files get the chunked preview.
 function markdownPreview(
   truncated: boolean,
   contents = "- [ ] Keep the rest of this file\n",
   relativePath = "tasks.md",
+  readOnly = false,
 ) {
   state.file = {
     relativePath,
     contents,
     byteLength: truncated ? 1_200_000 : contents.length,
     truncated,
+    ...(readOnly ? { readOnly } : {}),
   };
   return filePreview(relativePath);
 }
@@ -815,16 +820,22 @@ describe("rendered Markdown task saves", () => {
     await expect.element(screen.getByText("Past the first megabyte")).toBeVisible();
     const checkbox = screen.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox.disabled).toBe(true);
+    expect(screen.container.querySelector('[contenteditable="true"]')).toBeNull();
     await act(async () => checkbox.click());
     expect(state.optimistic).toBeNull();
     expect(state.writeFile).not.toHaveBeenCalled();
   });
 
-  it("still toggles and saves tasks from a complete read", async () => {
+  it.each([
+    { name: "rendered editor", contents: "- [ ] Keep the rest of this file\n" },
+    {
+      name: "footnote preview",
+      contents: "- [ ] Keep the rest of this file[^note]\n\n[^note]: Note\n",
+    },
+  ])("still toggles and saves tasks from a complete read: $name", async ({ contents }) => {
     using _settings = setup();
-    await using screen = await render(markdownPreview(false));
-    // The virtualized list mounts its pieces after measuring the viewport.
-    await expect.element(screen.getByRole("checkbox")).toBeInTheDocument();
+    await using screen = await render(markdownPreview(false, contents));
+    await expect.element(screen.getByRole("checkbox")).toBeVisible();
     using _timers = fakeTimers();
     const checkbox = screen.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(checkbox).not.toBeNull();
@@ -836,9 +847,51 @@ describe("rendered Markdown task saves", () => {
       input: {
         cwd: "/workspace",
         relativePath: "tasks.md",
-        contents: "- [x] Keep the rest of this file\n",
+        contents: contents.replace("[ ]", "[x]"),
       },
     });
+  });
+
+  it("edits a heading in the rendered file and saves without changing the untouched Markdown", async () => {
+    using _settings = setup();
+    const contents =
+      "# Title\n\nA **bold** paragraph.\n\n| Name | Value |\n| --- | --- |\n| a | 1 |\n\n<!-- keep -->\n";
+    await using screen = await render(markdownPreview(false, contents));
+    await expect.element(screen.getByRole("textbox", { name: "Edit Markdown" })).toBeVisible();
+    const view = EditorView.findFromDOM(
+      screen.container.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    await screen.getByRole("heading", { name: "Title" }).click();
+    view.dispatch({ selection: { anchor: 2, head: 7 } });
+    await userEvent.keyboard("Updated");
+    expect(screen.container.querySelector("strong")?.textContent).toBe("bold");
+    await vi.waitFor(() =>
+      expect(state.writeFile).toHaveBeenLastCalledWith({
+        environmentId,
+        input: {
+          cwd: "/workspace",
+          relativePath: "tasks.md",
+          contents: contents.replace("# Title", "# Updated"),
+        },
+      }),
+    );
+    await userEvent.keyboard(
+      isMacPlatform(navigator.platform) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}",
+    );
+    expect(view.state.sliceDoc()).toBe(contents);
+    await screen.getByRole("cell", { name: "1", exact: true }).click();
+    const cell = contents.indexOf("1 |");
+    view.dispatch({ selection: { anchor: cell, head: cell + 1 } });
+    await userEvent.keyboard("Updated cell");
+    await vi.waitFor(() =>
+      expect(state.optimistic?.contents).toBe(contents.replace("1 |", "Updated cell |")),
+    );
+    const saved = state.optimistic!.contents;
+    await screen.rerender(markdownPreview(false, saved));
+    expect(view.state.sliceDoc()).toBe(saved);
+    await screen.rerender(markdownPreview(false, "# External change\n"));
+    await expect.element(screen.getByRole("heading", { name: /External change/ })).toBeVisible();
+    expect(view.state.sliceDoc()).toBe("# External change\n");
   });
 });
 
@@ -1133,8 +1186,11 @@ describe("rendered Markdown select all", () => {
 
     await userEvent.click(screen.getByText("Rendered file body."));
     await expectFileOnlySelection();
+    // Collapse the source selection so the task marker is rendered as a checkbox again.
+    await userEvent.keyboard("{ArrowRight}");
     // A toggled checkbox keeps focus on an input inside the preview.
     await userEvent.click(screen.getByRole("checkbox"));
+    await expect.element(screen.getByRole("checkbox")).toHaveFocus();
     await expectFileOnlySelection();
   });
 
@@ -1143,7 +1199,7 @@ describe("rendered Markdown select all", () => {
     const contents = `first\r\r# ${"x\r\r# ".repeat(2_000)}end`;
     await using _screen = await render(
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        {markdownPreview(false, contents, "cr.md")}
+        {markdownPreview(false, contents, "cr.md", true)}
       </div>,
     );
     const firstChunk = await vi.waitFor(() => {
@@ -1585,20 +1641,25 @@ describe("rendered Markdown scroll position", () => {
     (_, index) => `## Section ${index}\n\nParagraph ${index}.\n`,
   ).join("\n");
   const scroller = () =>
-    document.querySelector<HTMLElement>(".scrollbar-gutter-both") ?? expect.unreachable();
+    document
+      .querySelector(".file-markdown-editor")
+      ?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ??
+    document.querySelector<HTMLElement>(".scrollbar-gutter-both") ??
+    expect.unreachable();
   /** The first heading in view and its offset from the top of the viewport. */
   const readingPosition = () => {
     const top = scroller().getBoundingClientRect().top;
-    for (const heading of scroller().querySelectorAll("h2")) {
+    // The source editor marks heading lines with a role instead of rendering <h2>.
+    for (const heading of scroller().querySelectorAll('h2, [role="heading"][aria-level="2"]')) {
       const offset = Math.round(heading.getBoundingClientRect().top - top);
-      if (offset > -100) return { heading: heading.textContent, offset };
+      if (offset > -100) return { heading: heading.textContent?.replace(/^#+\s*/, ""), offset };
     }
     return null;
   };
   const scrollDown = async () => {
     scroller().scrollTop = 3000;
     scroller().dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() => expect(readingPosition()?.heading).not.toBe("Section 0"));
+    await vi.waitFor(() => expect(readingPosition()?.heading).toMatch(/^Section [1-9]/));
     return readingPosition();
   };
   const expectReadingPosition = (saved: ReturnType<typeof readingPosition>) =>
@@ -1608,25 +1669,32 @@ describe("rendered Markdown scroll position", () => {
       expect(Math.abs((position?.offset ?? 0) - (saved?.offset ?? 0))).toBeLessThanOrEqual(2);
     });
 
-  it("restores each file's reading position after the preview remounts", async () => {
-    using _settings = setup();
-    using _style = withAppCss();
-    const preview = (relativePath: string) => sized(markdownPreview(false, sections, relativePath));
+  it.each([
+    { name: "read-only preview", readOnly: true },
+    { name: "writable editor", readOnly: false },
+  ])(
+    "restores each file's reading position after the preview remounts: $name",
+    async ({ readOnly }) => {
+      using _settings = setup();
+      using _style = withAppCss();
+      const preview = (relativePath: string) =>
+        sized(markdownPreview(false, sections, relativePath, readOnly));
 
-    let saved: ReturnType<typeof readingPosition>;
-    {
-      await using screen = await render(preview("long.md"));
-      await expect.element(screen.getByText("Section 0", { exact: true })).toBeInTheDocument();
-      saved = await scrollDown();
-    }
-    {
-      await using screen = await render(preview("other.md"));
-      await expect.element(screen.getByText("Section 0", { exact: true })).toBeInTheDocument();
-      expect(scroller().scrollTop, "another file opens at the top").toBe(0);
-    }
-    await using _screen = await render(preview("long.md"));
-    await expectReadingPosition(saved);
-  });
+      let saved: ReturnType<typeof readingPosition>;
+      {
+        await using screen = await render(preview("long.md"));
+        await expect.element(screen.getByText("Section 0", { exact: true })).toBeInTheDocument();
+        saved = await scrollDown();
+      }
+      {
+        await using screen = await render(preview("other.md"));
+        await expect.element(screen.getByText("Section 0", { exact: true })).toBeInTheDocument();
+        expect(scroller().scrollTop, "another file opens at the top").toBe(0);
+      }
+      await using _screen = await render(preview("long.md"));
+      await expectReadingPosition(saved);
+    },
+  );
 
   it("waits for the saved chunk when a reopened file is still streaming in", async () => {
     using _settings = setup();

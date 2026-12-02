@@ -271,6 +271,7 @@ describe("installRelayTelemetryEnabled", () => {
     env: NodeJS.ProcessEnv,
     policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
     loginShellEnv: NodeJS.ProcessEnv = {},
+    shellAnswered = true,
   ) =>
     Effect.gen(function* () {
       const listeners = new Map<string, DesktopIpc.DesktopIpcSyncListener>();
@@ -293,6 +294,7 @@ describe("installRelayTelemetryEnabled", () => {
           awaitDiscovery: Effect.succeed(true),
           awaitUserShellDiscovery: Effect.succeed(true),
           discoveryFinished: Effect.sync(() => discoveryFinished),
+          environmentDiscovered: Effect.sync(() => discoveryFinished && shellAnswered),
           updates: Stream.empty,
         }),
         Effect.provide(
@@ -306,19 +308,34 @@ describe("installRelayTelemetryEnabled", () => {
       return { beforeDiscovery, afterDiscovery: ask() };
     }).pipe(Effect.scoped);
 
-  it.effect("reads the desktop host opt-out before returning the renderer policy", () =>
+  it.effect("waits for the current shell preference before returning the renderer policy", () =>
     Effect.gen(function* () {
       assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "false" }), {
-        beforeDiscovery: false,
+        beforeDiscovery: null,
         afterDiscovery: false,
       });
-      // Undecided until the login shell is read, so the renderer asks again instead of opting out.
+      for (const preference of ["true", "false", undefined]) {
+        for (const cached of ["true", "false"]) {
+          assert.deepEqual(
+            yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: cached }, undefined, {
+              T3CODE_TELEMETRY_ENABLED: preference,
+            }),
+            { beforeDiscovery: null, afterDiscovery: preference === "true" },
+          );
+        }
+      }
+      // Unset stays off. The renderer asks again until the login shell is read, in case it opts in.
       assert.deepEqual(yield* relayTelemetryEnabled({}), {
         beforeDiscovery: null,
-        afterDiscovery: true,
+        afterDiscovery: false,
       });
       assert.deepEqual(
-        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "false" }),
+        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "true" }),
+        { beforeDiscovery: null, afterDiscovery: true },
+      );
+      // Retries that run out leave only the cached preference, which is not current consent.
+      assert.deepEqual(
+        yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined, {}, false),
         { beforeDiscovery: null, afterDiscovery: false },
       );
     }),
@@ -335,7 +352,10 @@ describe("installRelayTelemetryEnabled", () => {
         return (yield* relayTelemetryEnabled(...args)).afterDiscovery;
       };
       assert.isFalse(yield* after({}, policy({ telemetry: false })));
-      assert.isTrue(yield* after({}, policy({ webhookTasks: false })));
+      assert.isFalse(yield* after({}, policy({ webhookTasks: false })));
+      assert.isTrue(
+        yield* after({ T3CODE_TELEMETRY_ENABLED: "true" }, policy({ webhookTasks: false })),
+      );
       // A policy that cannot be read fails closed.
       assert.isFalse(
         yield* after({}, new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" })),

@@ -92,6 +92,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { revealInFileExplorerLabel } from "./fileExplorerLabel";
 import { Badge } from "~/components/ui/badge";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
+import { openBrowserFind } from "~/browser/browserFind";
 import {
   alternatePreviewRuntime,
   useDesktopLoadsLoopback,
@@ -535,6 +536,7 @@ export function PreviewView({
         ...(nativeServerTab && previewBridge
           ? {
               openDevTools: desktopCall(previewBridge.openDevTools),
+              findInPage: () => runtimeTabId && openBrowserFind(runtimeTabId),
               toggleNativePictureInPicture: () => handleNativePictureInPicture(),
               ...(canFindInPage ? { find: handleFind } : {}),
             }
@@ -543,6 +545,7 @@ export function PreviewView({
     : previewBridge
       ? {
           hardReload: desktopCall(previewBridge.hardReload),
+          findInPage: () => runtimeTabId && openBrowserFind(runtimeTabId),
           setColorScheme: (colorScheme) => {
             if (runtimeTabId)
               void previewBridge?.setColorScheme(runtimeTabId, colorScheme).catch(() => undefined);
@@ -1023,6 +1026,8 @@ export function PreviewView({
     <div
       className="flex min-h-0 flex-1 flex-col bg-background"
       data-thread-key={scopedThreadKey(threadRef)}
+      data-browser-find-tab={!isServerTab ? (runtimeTabId ?? undefined) : undefined}
+      data-browser-find-environment={threadRef.environmentId}
       data-preview-view
     >
       {pickActive && runtimeTabId && annotationVoice ? (

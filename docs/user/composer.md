@@ -164,6 +164,11 @@ Select any file chip in a draft or sent message to preview it (syntax-highlighte
 
 When a preview asks for a file password, enter it and select **Unlock**. T3 Code uses the password on your device. Web and desktop can unlock supported PDF, ZIP, Office, and OpenDocument files. The mobile app can unlock ZIP attachments, and Android can unlock PDFs. Ebooks protected by DRM need a compatible reader.
 
+On web and desktop, click a paragraph in an editable workspace Markdown file to show its
+Markdown markers and edit it. Changes save automatically, preserving the source outside
+your edits. Files with footnotes show a full preview; click the text to edit the source,
+then move focus outside the editor to see the preview again.
+
 ## Images and videos in messages
 
 Select an image or video attachment or link to preview it.

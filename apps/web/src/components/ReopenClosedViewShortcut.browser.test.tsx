@@ -463,7 +463,7 @@ describe("root reopen shortcut", () => {
     });
   });
 
-  it("forwards address-bar focus, zoom, and panel new and close from a focused desktop page", async () => {
+  it("forwards address-bar focus, zoom, page find, and panel new and close from a focused desktop page", async () => {
     setup();
     await using _shortcut = await renderShortcut();
     expect(state.setShortcuts).toHaveBeenLastCalledWith(
@@ -473,6 +473,7 @@ describe("root reopen shortcut", () => {
           "preview.zoomIn",
           "preview.zoomOut",
           "preview.resetZoom",
+          "preview.find",
           "rightPanel.new",
           "rightPanel.close",
         ].map((command) => expect.objectContaining({ command })),

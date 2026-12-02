@@ -50,10 +50,20 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
+import { createContextMenuSelectionLink } from "./ContextMenuSelectionLink.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
+
+class ContextMenuSelectionLinkCopyError extends Schema.TaggedError<ContextMenuSelectionLinkCopyError>()(
+  "ContextMenuSelectionLinkCopyError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not copy a link to the selected text.";
+  }
+}
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
@@ -649,6 +659,10 @@ export const make = Effect.gen(function* () {
       webPreferences.nodeIntegrationInSubFrames = false;
       webPreferences.contextIsolation = true;
       webPreferences.disableHtmlFullscreenWindowResize = true;
+      // Chromium generates unambiguous links, including selections across paragraphs.
+      webPreferences.enableBlinkFeatures = [webPreferences.enableBlinkFeatures, "TextFragmentAPI"]
+        .filter(Boolean)
+        .join(",");
       // Default mode keys zoom by host across the partition and resets it to app zoom on every
       // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
       webPreferences.zoomMode = "isolated";
@@ -688,6 +702,40 @@ export const make = Effect.gen(function* () {
               label: m(msg("Reload")),
               click: () => {
                 if (!contents.isDestroyed()) contents.reload();
+              },
+            },
+            { type: "separator" },
+          );
+        }
+
+        const frame = params.frame;
+        if (
+          isBrowserContents &&
+          frame &&
+          !params.isEditable &&
+          params.selectionText.trim().length > 0 &&
+          Option.isSome(ElectronShell.parseSafeExternalUrl(frame.url))
+        ) {
+          menuTemplate.push(
+            {
+              label: m(msg("Copy Link to Highlight")),
+              click: () => {
+                void runPromise(
+                  Effect.tryPromise({
+                    try: () => createContextMenuSelectionLink(frame),
+                    catch: (cause) => new ContextMenuSelectionLinkCopyError({ cause }),
+                  }).pipe(
+                    Effect.flatMap((link) =>
+                      link === null ? Effect.void : electronShell.copyText(link),
+                    ),
+                    Effect.catch((error) =>
+                      logWindowWarning("failed to copy selection link", {
+                        message: error.message,
+                        cause: error.cause,
+                      }),
+                    ),
+                  ),
+                );
               },
             },
             { type: "separator" },
