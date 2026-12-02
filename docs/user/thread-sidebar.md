@@ -359,6 +359,15 @@ unarchiving the thread brings them back.
 On mobile, a thread lists its side chats above the composer. Tap one to open it and
 answer its questions.
 
+## Open another window
+
+In the desktop app, choose **File → New Window** (`Cmd+Option+Shift+N` on macOS,
+`Ctrl+Alt+Shift+N` on Windows and Linux) to keep a second thread open side by side.
+
+The first window keeps the built-in browser and SnapShots. Other windows show browser
+tabs the way the web app does, and SnapShots attach to the first window's draft.
+If you close the first window, the next **New Window** takes its place.
+
 ## Snooze until later
 
 To change the choices in the snooze menu, open **Settings → Threads → Snooze options**.

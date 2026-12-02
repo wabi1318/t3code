@@ -101,7 +101,7 @@ const makeTunnel = (
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ElectronWindow.ElectronWindow, {
-              currentMainOrFirst: Effect.succeedSome(window as unknown as Electron.BrowserWindow),
+              main: Effect.succeedSome(window as unknown as Electron.BrowserWindow),
             }),
             NodeFileSystem.layer,
             SecureRandom.layerWebCrypto,
@@ -520,6 +520,8 @@ it.effect("closes connections beyond a forward's limit without tunnelling them",
       () =>
         new Promise<boolean>((resolve) => {
           const socket = NodeNet.connect(forward.localPort, "127.0.0.1");
+          // macOS reports the dropped connection as ECONNRESET before it closes.
+          socket.on("error", () => undefined);
           socket.on("close", () => resolve(true));
           socket.on("data", () => resolve(false));
           socket.write(Uint8Array.of(2));

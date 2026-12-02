@@ -293,6 +293,55 @@ it("presents completion notifications and sound as soon as the shell completes",
   expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function));
 });
 
+it("presents only the updates the desktop gives this window", async () => {
+  await using app = setup();
+  const claim = vi.fn(async (key: string) => !key.includes(":completion:"));
+  using _bridge = stubGlobal("desktopBridge", {
+    claimNotification: claim,
+    onNotificationBadgeClear: () => () => undefined,
+  });
+  state.mode = "notifications-and-sound";
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  await claim.mock.results[0]!.value;
+  expect(TestNotification.sent).toEqual([]);
+  expect(state.sound).not.toHaveBeenCalled();
+
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Approval needed"]),
+  );
+  expect(state.sound).toHaveBeenCalledTimes(1);
+});
+
+it("drops a request answered while the desktop decides which window presents it", async () => {
+  await using app = setup();
+  let grant!: (claimed: boolean) => void;
+  const claim = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        grant = resolve;
+      }),
+  );
+  using _bridge = stubGlobal("desktopBridge", {
+    claimNotification: claim,
+    onNotificationBadgeClear: () => () => undefined,
+  });
+  state.mode = "notifications-and-sound";
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  state.shells.set("one", shell());
+  grant(true);
+  await claim.mock.results[0]!.value;
+  expect(TestNotification.sent).toEqual([]);
+  expect(state.sound).not.toHaveBeenCalled();
+});
+
 it.each([false, true])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
   async (disconnect) => {

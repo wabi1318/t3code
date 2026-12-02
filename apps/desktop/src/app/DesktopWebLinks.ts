@@ -45,7 +45,14 @@ const make = Effect.gen(function* () {
       return;
     }
     for (const url of pending.splice(0)) listening.send(WEB_LINK_OPEN_CHANNEL, url);
-    yield* desktopWindow.activate.pipe(Effect.ignore);
+    yield* desktopWindow.activateMain.pipe(Effect.ignore);
+  });
+
+  // Only main listens, so a link that arrives while just additional windows are open brings it back.
+  const restoreMainForPending = Effect.gen(function* () {
+    if (pending.length === 0 || Option.isSome(yield* electronWindow.main)) return;
+    if (Option.isNone(yield* electronWindow.focusedAppWindow)) return;
+    yield* desktopWindow.activateMain.pipe(Effect.ignore);
   });
 
   const startListening = Effect.gen(function* () {
@@ -75,7 +82,7 @@ const make = Effect.gen(function* () {
       return Effect.suspend(() => {
         pending.push(url);
         return flush;
-      });
+      }).pipe(Effect.andThen(restoreMainForPending));
     }),
     setRendererReady: Effect.fn("DesktopWebLinks.setRendererReady")(function (ready) {
       return ready ? startListening : Effect.sync(stopListening);

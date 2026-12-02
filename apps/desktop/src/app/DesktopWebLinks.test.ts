@@ -9,7 +9,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
-const makeWindow = () => {
+const makeWindow = ({ mainOpen = true } = {}) => {
   const sent: Array<string> = [];
   const revealed: Array<unknown> = [];
   const webContents = Object.assign(new NodeEvents.EventEmitter(), {
@@ -24,14 +24,16 @@ const makeWindow = () => {
   const layer = DesktopWebLinks.layer.pipe(
     Layer.provide(
       Layer.succeed(DesktopWindow.DesktopWindow, {
-        activate: Effect.sync(() => void revealed.push(window)),
+        activateMain: Effect.sync(() => void revealed.push(window)),
       } as unknown as DesktopWindow.DesktopWindow["Service"]),
     ),
     Layer.provide(
       Layer.succeed(
         ElectronWindow.ElectronWindow,
         ElectronWindow.ElectronWindow.of({
+          main: mainOpen ? Effect.succeedSome(window) : Effect.succeedNone,
           currentMainOrFirst: Effect.succeedSome(window),
+          focusedAppWindow: Effect.succeedSome(window),
           reveal: (target: Electron.BrowserWindow) => Effect.sync(() => void revealed.push(target)),
         } as unknown as ElectronWindow.ElectronWindow["Service"]),
       ),
@@ -73,6 +75,16 @@ describe("DesktopWebLinks", () => {
 
       yield* webLinks.setRendererReady(true);
       assert.deepStrictEqual(sent, ["https://example.com/during-reload"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("brings main back for a link that arrives while only another window is open", () => {
+    const { sent, revealed, layer } = makeWindow({ mainOpen: false });
+    return Effect.gen(function* () {
+      const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+      yield* webLinks.receive("https://example.com/link");
+      assert.deepStrictEqual(sent, []);
+      assert.strictEqual(revealed.length, 1);
     }).pipe(Effect.provide(layer));
   });
 });

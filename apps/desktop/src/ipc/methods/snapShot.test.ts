@@ -2,16 +2,33 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import {
+  acknowledgeSnapShot,
+  listPendingSnapShots,
   setupSnapShot,
   previewSnapShotConfig,
   applySnapShotConfig,
   snapShotRelativeFrame,
 } from "./snapShot.ts";
+
+const MAIN_RENDERER_ID = 7;
+const ADDITIONAL_RENDERER_ID = 9;
+
+// Renderer 8 belongs to no app window, like a preview guest.
+const layerAppWindows = Layer.succeed(ElectronWindow.ElectronWindow, {
+  main: Effect.succeedSome({ webContents: { id: MAIN_RENDERER_ID } }),
+  appWindowFor: (id: number) =>
+    Effect.succeed(
+      id === MAIN_RENDERER_ID || id === ADDITIONAL_RENDERER_ID
+        ? Option.some({ webContents: { id } })
+        : Option.none(),
+    ),
+} as unknown as ElectronWindow.ElectronWindow["Service"]);
 
 describe("window capture IPC", () => {
   const configPreview = {
@@ -43,9 +60,7 @@ describe("window capture IPC", () => {
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.succeed(ElectronWindow.ElectronWindow, {
-            main: Effect.succeedSome({ webContents: { id: 7 } }),
-          } as ElectronWindow.ElectronWindow["Service"]),
+          layerAppWindows,
           Layer.succeed(DesktopSnapShot.DesktopSnapShot, {
             previewConfig: () =>
               Effect.sync(() => {
@@ -67,26 +82,75 @@ describe("window capture IPC", () => {
     );
   });
 
-  it.effect("allows capture setup only from the trusted main renderer", () => {
+  it.effect("allows capture setup only from app window renderers", () => {
     const actions: string[] = [];
     return Effect.gen(function* () {
-      yield* setupSnapShot.handler("install-extension", { sender: { id: 7 } });
-      assert.deepEqual(actions, ["install-extension"]);
+      yield* setupSnapShot.handler("install-extension", { sender: { id: MAIN_RENDERER_ID } });
+      yield* setupSnapShot.handler("enable-extension", { sender: { id: ADDITIONAL_RENDERER_ID } });
+      assert.deepEqual(actions, ["install-extension", "enable-extension"]);
       const rejected = yield* Effect.exit(
         setupSnapShot.handler("enable-extension", { sender: { id: 8 } }),
       );
       assert(Exit.isFailure(rejected));
-      assert.deepEqual(actions, ["install-extension"]);
+      assert.deepEqual(actions, ["install-extension", "enable-extension"]);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.succeed(ElectronWindow.ElectronWindow, {
-            main: Effect.succeedSome({ webContents: { id: 7 } }),
-          } as ElectronWindow.ElectronWindow["Service"]),
+          layerAppWindows,
           Layer.succeed(DesktopSnapShot.DesktopSnapShot, {
             setup: (action: string) =>
               Effect.sync(() => {
                 actions.push(action);
+              }),
+          } as unknown as DesktopSnapShot.DesktopSnapShot["Service"]),
+        ),
+      ),
+    );
+  });
+
+  it.effect("delivers pending captures to the main window only", () => {
+    const acknowledged: string[] = [];
+    const captureId = "12345678-1234-1234-1234-123456789abc";
+    const pending = [
+      {
+        id: captureId,
+        name: "capture.png",
+        mimeType: "image/png" as const,
+        sizeBytes: 2,
+        source: {
+          kind: "snap-shot" as const,
+          capturedAt: "2026-11-29T00:00:00.000Z",
+          appName: "Editor",
+          windowTitle: "main.ts",
+        },
+      },
+    ];
+    return Effect.gen(function* () {
+      assert.deepEqual(
+        yield* listPendingSnapShots.handler(undefined, { sender: { id: ADDITIONAL_RENDERER_ID } }),
+        [],
+      );
+      const additionalAcknowledge = yield* Effect.exit(
+        acknowledgeSnapShot.handler(captureId, { sender: { id: ADDITIONAL_RENDERER_ID } }),
+      );
+      assert(Exit.isFailure(additionalAcknowledge));
+      assert.deepEqual(acknowledged, []);
+
+      assert.deepEqual(
+        yield* listPendingSnapShots.handler(undefined, { sender: { id: MAIN_RENDERER_ID } }),
+        pending,
+      );
+      yield* acknowledgeSnapShot.handler(captureId, { sender: { id: MAIN_RENDERER_ID } });
+      assert.deepEqual(acknowledged, [captureId]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerAppWindows,
+          Layer.succeed(DesktopSnapShot.DesktopSnapShot, {
+            listPending: Effect.succeed(pending),
+            acknowledge: (id: string) =>
+              Effect.sync(() => {
+                acknowledged.push(id);
               }),
           } as unknown as DesktopSnapShot.DesktopSnapShot["Service"]),
         ),

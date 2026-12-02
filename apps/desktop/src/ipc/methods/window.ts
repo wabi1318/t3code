@@ -21,6 +21,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -141,12 +142,72 @@ export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+const NOTIFICATION_CLAIMS_LIMIT = 256;
+// Other windows see the same thread update moments after the first.
+const NOTIFICATION_CLAIM_WAIT = Duration.millis(250);
+// Notification key to the windows that asked about it and the one chosen to present it.
+const notificationClaims = new Map<
+  string,
+  { readonly claimants: number[]; presenter: number | null }
+>();
+
+const focusedAppWindowId = Effect.gen(function* () {
+  const focused = Electron.BrowserWindow.getFocusedWindow();
+  if (focused === null || focused.isDestroyed()) return Option.none<number>();
+  const appWindow = yield* (yield* ElectronWindow.ElectronWindow).appWindowFor(
+    focused.webContents.id,
+  );
+  return Option.map(appWindow, (window) => window.webContents.id);
+});
+
+// The focused app window presents, else main, but only a window that asked: one that just opened
+// or reloaded may never see the update. Others wait briefly for those two before one is chosen.
+// Untraced: it only runs inside the claimNotification span.
+const choosePresenter = Effect.fnUntraced(function* (claimants: readonly number[]) {
+  const focused = yield* focusedAppWindowId;
+  if (Option.isSome(focused) && claimants.includes(focused.value)) return focused.value;
+  const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+  const mainId = Option.map(main, (window) => window.webContents.id);
+  if (Option.isSome(mainId) && claimants.includes(mainId.value)) return mainId.value;
+  return claimants[0] ?? null;
+});
+
+export const claimNotification = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLAIM_NOTIFICATION_CHANNEL,
+  payload: Schema.String.check(Schema.isMaxLength(1024)),
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.claimNotification")(function* (key, event) {
+    if (event === undefined) return false;
+    let claim = notificationClaims.get(key);
+    if (claim === undefined) {
+      claim = { claimants: [], presenter: null };
+      notificationClaims.set(key, claim);
+      if (notificationClaims.size > NOTIFICATION_CLAIMS_LIMIT) {
+        const oldest = notificationClaims.keys().next();
+        if (!oldest.done) notificationClaims.delete(oldest.value);
+      }
+    }
+    if (claim.presenter === null) {
+      claim.claimants.push(event.sender.id);
+      const focused = yield* focusedAppWindowId;
+      const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+      const preferred = Option.isSome(focused)
+        ? focused.value
+        : Option.getOrNull(Option.map(main, (window) => window.webContents.id));
+      if (preferred !== event.sender.id) yield* Effect.sleep(NOTIFICATION_CLAIM_WAIT);
+      claim.presenter ??= yield* choosePresenter(claim.claimants);
+    }
+    return claim.presenter === event.sender.id;
+  }),
+});
+
 export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* () {
+  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* (event) {
+    if (event === undefined) return false;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.currentMainOrFirst;
+    const window = yield* electronWindow.appWindowFor(event.sender.id);
     return Option.isSome(window) && window.value.isFullScreen();
   }),
 });
@@ -385,13 +446,9 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.NullOr(DesktopMediaReadSchema),
   handler: Effect.fn("desktop.ipc.window.readMedia")(function* (url, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id ||
-      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
-    ) {
+    if (event === undefined) return null;
+    const window = yield* (yield* ElectronWindow.ElectronWindow).appWindowFor(event.sender.id);
+    if (Option.isNone(window) || !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) {
       return null;
     }
     const session = window.value.webContents.session;
@@ -467,16 +524,10 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
   payload: Schema.Undefined,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (_input, event) {
+    if (event === undefined) return;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.isDestroyed() ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
+    const window = yield* electronWindow.appWindowFor(event.sender.id);
+    if (Option.isNone(window)) return;
     const focused = Electron.webContents.getFocusedWebContents();
     if (
       focused &&
@@ -493,15 +544,10 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
   payload: Schema.Undefined,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.revealWindow")(function* (_input, event) {
+    if (event === undefined) return;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
+    const window = yield* electronWindow.appWindowFor(event.sender.id);
+    if (Option.isNone(window)) return;
     yield* electronWindow.reveal(window.value);
   }),
 });
@@ -524,24 +570,17 @@ const htmlFullscreenState = (window: Electron.BrowserWindow) => {
   return state;
 };
 
-// The main window keeps HTML fullscreen inside itself so preview guests stay in their webview,
+// App windows keep HTML fullscreen inside themselves so preview guests stay in their webview,
 // so the app's own fullscreen elements, such as chat videos, take the screen here.
 export const syncHtmlFullscreen = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL,
   payload: Schema.Boolean,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.syncHtmlFullscreen")(function* (fullscreen, event) {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const main = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(main) ||
-      main.value.isDestroyed() ||
-      main.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
-    const window = main.value;
+    if (event === undefined) return;
+    const appWindow = yield* (yield* ElectronWindow.ElectronWindow).appWindowFor(event.sender.id);
+    if (Option.isNone(appWindow)) return;
+    const window = appWindow.value;
     const state = htmlFullscreenState(window);
     if (fullscreen) {
       // macOS reports fullscreen until its exit animation ends, and Electron queues the re-entry.
