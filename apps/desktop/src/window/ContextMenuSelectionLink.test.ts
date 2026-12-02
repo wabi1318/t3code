@@ -35,6 +35,13 @@ it.each([
     "https://example.com/article#section:~:text=old",
     "https://example.com/article#section:~:text=Later-,repeated%20phrase,-there.",
   ],
+  [
+    Object.assign(new URL("https://example.com/article"), {
+      username: "reader",
+      password: "test-password",
+    }).href,
+    "https://example.com/article#:~:text=Later-,repeated%20phrase,-there.",
+  ],
 ])("creates a link to the selected occurrence from %s", async (href, expected) => {
   const { frame } = createFrame(href);
   expect(await createContextMenuSelectionLink(frame)).toBe(expected);

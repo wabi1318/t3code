@@ -27,7 +27,8 @@ shared `.git` directory and the main checkout's `.t3`. Run them with escalated s
 2. Resolve every conflicted file in `$WT`, `git add` it, and `git commit --no-edit` there.
 3. Run `scripts/sync-upstream.sh verify`. Fix failures the merge caused, commit, and run it again.
 4. Write the PR body to a file and run `scripts/sync-upstream.sh publish <file>`. It merges
-   the PR into `main`.
+   the PR into `main`, confirms that `origin/main` contains the merge, then removes `$WT`.
+   Save any artifacts you want to keep outside `$WT` before publishing.
 
 ## Resolving conflicts
 

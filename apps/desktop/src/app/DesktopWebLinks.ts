@@ -29,6 +29,7 @@ const make = Effect.gen(function* () {
   const pending: Array<string> = [];
   let listening: Electron.WebContents | null = null;
   let detachListening: (() => void) | null = null;
+  let rendererHasListened = false;
 
   const stopListening = () => {
     detachListening?.();
@@ -48,13 +49,6 @@ const make = Effect.gen(function* () {
     yield* desktopWindow.activateMain.pipe(Effect.ignore);
   });
 
-  // Only main listens, so a link that arrives while just additional windows are open brings it back.
-  const restoreMainForPending = Effect.gen(function* () {
-    if (pending.length === 0 || Option.isSome(yield* electronWindow.main)) return;
-    if (Option.isNone(yield* electronWindow.focusedAppWindow)) return;
-    yield* desktopWindow.activateMain.pipe(Effect.ignore);
-  });
-
   const startListening = Effect.gen(function* () {
     const window = yield* electronWindow.currentMainOrFirst;
     if (Option.isNone(window) || window.value.webContents.isDestroyed()) return;
@@ -62,6 +56,7 @@ const make = Effect.gen(function* () {
     if (listening === webContents) return;
     stopListening();
     listening = webContents;
+    rendererHasListened = true;
     const onNavigation = (
       event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
     ) => {
@@ -78,11 +73,13 @@ const make = Effect.gen(function* () {
   });
 
   return DesktopWebLinks.of({
-    receive: Effect.fn("DesktopWebLinks.receive")(function (url) {
-      return Effect.suspend(() => {
-        pending.push(url);
-        return flush;
-      }).pipe(Effect.andThen(restoreMainForPending));
+    receive: Effect.fn("DesktopWebLinks.receive")(function* (url) {
+      pending.push(url);
+      yield* flush;
+      if (!rendererHasListened || Option.isSome(yield* electronWindow.main)) return;
+      // macOS fires `activate` only on reopen, not when a link opens the app. Only main listens,
+      // so an open additional window does not stand in for it.
+      yield* desktopWindow.activateMain.pipe(Effect.ignore);
     }),
     setRendererReady: Effect.fn("DesktopWebLinks.setRendererReady")(function (ready) {
       return ready ? startListening : Effect.sync(stopListening);

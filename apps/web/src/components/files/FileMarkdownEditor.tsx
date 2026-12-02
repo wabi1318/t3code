@@ -45,8 +45,18 @@ import {
   presentFileMarkdown,
   refreshFileMarkdownReferences,
 } from "./fileMarkdownDocument";
+import { createPositionMemory, previewPositionKey } from "./previewPosition";
 
 type PreviewProps = Parameters<typeof FileMarkdownPreview>[0];
+// 閉じて開き直したファイルを、読み取り専用の表示と同じく前に読んでいた行から表示する。
+const savedPositions = createPositionMemory<{ readonly pos: number; readonly offset: number }>();
+function findScrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return null;
+}
 type MarkdownEditorProps = Omit<PreviewProps, "onTaskListChange"> & {
   readonly onChange: (text: string) => void;
   readonly editorOrigin?: object | undefined;
@@ -654,6 +664,38 @@ export default function FileMarkdownEditor({
       view.destroy();
     };
   }, []);
+  const positionKey = previewPositionKey(
+    preview.threadRef.environmentId,
+    preview.threadRef.threadId,
+    preview.cwd,
+    preview.relativePath,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 外側のスクロール領域の位置を、ファイルごとの読み位置として保存し、開き直したときに戻す。
+  useLayoutEffect(() => {
+    const view = editor.current;
+    const scroller = view && findScrollParent(view.dom);
+    if (!view || !scroller) return;
+    const saved = savedPositions.get(positionKey);
+    if (saved) {
+      // 表示していない行の高さは推定値のため、画面上の距離ではなく文書内の位置へ戻す。
+      view.dispatch({
+        effects: EditorView.scrollIntoView(Math.min(saved.pos, view.state.doc.length), {
+          y: "start",
+          yMargin: -saved.offset,
+        }),
+      });
+    }
+    const rememberPosition = () => {
+      const top = scroller.getBoundingClientRect().top;
+      const { from } = view.lineBlockAtHeight(Math.max(top - view.documentTop, 0));
+      // 戻すときと同じく、行の先頭の文字の位置を基準にする。
+      const lineTop = view.coordsAtPos(from)?.top;
+      if (lineTop !== undefined)
+        savedPositions.set(positionKey, { pos: from, offset: top - lineTop });
+    };
+    scroller.addEventListener("scroll", rememberPosition, { passive: true });
+    return () => scroller.removeEventListener("scroll", rememberPosition);
+  }, [positionKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 自分の入力の再通知は無視し、別の画面や外部からの本文だけを読み直す。
   useLayoutEffect(() => {
     const view = editor.current;

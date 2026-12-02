@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
 import { createElement } from "react";
 import { subscribeBrowserFind } from "../browser/browserFind";
@@ -7,6 +7,16 @@ import { subscribeBrowserFind } from "../browser/browserFind";
 import { isMacPlatform } from "../lib/utils";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { installChatRouteCommands } from "./chatRouteCommands";
+
+const state = vi.hoisted(() => ({ canOperatePreview: true }));
+vi.mock(import("../state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: () => state.canOperatePreview,
+}));
+
+function setup() {
+  state.canOperatePreview = true;
+}
 
 type Match = { readonly routeId: string; readonly pathname: string };
 
@@ -51,6 +61,7 @@ function selectThread(threadKey: string) {
 
 describe("chat route commands", () => {
   it("opens find in the focused native browser and leaves streamed tabs alone", async () => {
+    setup();
     const { router } = routerAt(CHAT);
     using stack = new DisposableStack();
     stack.defer(installChatRouteCommands(router));
@@ -59,7 +70,11 @@ describe("chat route commands", () => {
     await using screen = await render(
       createElement(
         "section",
-        { "data-preview-panel-mode": "embedded", "data-browser-find-tab": "native-tab" },
+        {
+          "data-preview-panel-mode": "embedded",
+          "data-browser-find-tab": "native-tab",
+          "data-browser-find-environment": "local",
+        },
         createElement("input", { "aria-label": "Browser URL" }),
       ),
     );
@@ -79,6 +94,11 @@ describe("chat route commands", () => {
     expect(pressFind().defaultPrevented).toBe(true);
     expect(opened).toBe(1);
     input.parentElement!.removeAttribute("data-browser-find-tab");
+    expect(pressFind().defaultPrevented).toBe(false);
+    expect(opened).toBe(1);
+    // Without the right to operate the tab's preview, the key is left alone.
+    input.parentElement!.setAttribute("data-browser-find-tab", "native-tab");
+    state.canOperatePreview = false;
     expect(pressFind().defaultPrevented).toBe(false);
     expect(opened).toBe(1);
   });

@@ -67,6 +67,11 @@ describe("BrowserFindBar", () => {
     await input.fill("");
     expect(guest.stopFindInPage).toHaveBeenLastCalledWith("clearSelection");
     await expect.element(screen.getByRole("button", { name: "Next match" })).toBeDisabled();
+    // Enter on a focused button activates that button instead of searching.
+    await userEvent.tab();
+    await expect.element(screen.getByRole("button", { name: "Close find" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(input).not.toBeInTheDocument();
   });
 
   it("keeps find requests in their tab and clears a search on navigation or removal", async () => {

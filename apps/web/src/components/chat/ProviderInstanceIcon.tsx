@@ -1,5 +1,9 @@
 import { type CSSProperties, memo } from "react";
-import { deepseekIcon, resolveProviderIconKind } from "@t3tools/client-runtime/provider-clients";
+import {
+  deepseekIcon,
+  resolveProviderIconKind,
+  xaiIcon,
+} from "@t3tools/client-runtime/provider-clients";
 
 import {
   normalizeProviderAccentColor,
@@ -110,7 +114,11 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       : ProviderDriverKind.make(iconKind ?? props.driverKind);
   const Icon = PROVIDER_ICON_BY_PROVIDER[iconDriver] ?? null;
   const packageIcon =
-    iconKind === "deepseek" ? deepseekIcon : providerClients.get(iconDriver)?.icon;
+    iconKind === "deepseek"
+      ? deepseekIcon
+      : iconKind === "xai"
+        ? xaiIcon
+        : providerClients.get(iconDriver)?.icon;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   const accentStyle = accentColor
