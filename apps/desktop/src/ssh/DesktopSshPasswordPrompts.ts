@@ -186,14 +186,17 @@ export class DesktopSshPasswordPrompts extends Context.Service<
     readonly request: (
       request: SshPasswordRequest,
     ) => Effect.Effect<string, DesktopSshPasswordPromptRequestError>;
+    /** Only the window that shows a prompt, `webContentsId`, may answer it. */
     readonly resolve: (
       input: DesktopSshPasswordPromptResolutionInput,
+      webContentsId: number,
     ) => Effect.Effect<void, DesktopSshPasswordPromptResolveError>;
   }
 >()("@t3tools/desktop/ssh/DesktopSshPasswordPrompts") {}
 
 interface PendingSshPasswordPrompt {
   readonly requestId: string;
+  readonly webContentsId: number;
   readonly destination: string;
   readonly deferred: Deferred.Deferred<string, DesktopSshPasswordPromptRequestError>;
 }
@@ -205,10 +208,14 @@ export interface DesktopSshPasswordPromptsOptions {
 const removePending = (
   pendingRef: Ref.Ref<Map<string, PendingSshPasswordPrompt>>,
   requestId: string,
+  webContentsId?: number,
 ) =>
   Ref.modify(pendingRef, (pending) => {
     const entry = pending.get(requestId);
-    if (entry === undefined) {
+    if (
+      entry === undefined ||
+      (webContentsId !== undefined && entry.webContentsId !== webContentsId)
+    ) {
       return [Option.none<PendingSshPasswordPrompt>(), pending] as const;
     }
 
@@ -255,13 +262,13 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
 
   const resolve: DesktopSshPasswordPrompts["Service"]["resolve"] = Effect.fn(
     "desktop.sshPasswordPrompts.resolve",
-  )(function* (input) {
+  )(function* (input, webContentsId) {
     const requestId = input.requestId.trim();
     if (requestId.length === 0) {
       return yield* new DesktopSshPromptInvalidRequestIdError({ requestId: input.requestId });
     }
 
-    const pending = yield* removePending(pendingRef, requestId);
+    const pending = yield* removePending(pendingRef, requestId, webContentsId);
     if (Option.isNone(pending)) {
       return yield* new DesktopSshPromptExpiredError({ requestId });
     }
@@ -312,6 +319,7 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
       });
     }
 
+    const webContentsId = window.value.webContents.id;
     const requestId = yield* random.uuidV4().pipe(
       Effect.mapError(
         (cause) =>
@@ -335,6 +343,7 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
     const deferred = yield* Deferred.make<string, DesktopSshPasswordPromptRequestError>();
     const pending: PendingSshPasswordPrompt = {
       requestId,
+      webContentsId,
       destination: input.destination,
       deferred,
     };

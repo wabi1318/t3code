@@ -27,6 +27,14 @@ their owning server. An unavailable settings target must never fall back to anot
 **All environments** is an explicit bulk edit of currently connected servers, not a durable global
 default or sync promise.
 
+## Shared client storage
+
+Browser tabs and desktop windows share stored client state, so a save that writes one client's
+whole copy erases what another just saved. Keep changes as operations and, under the lock every tab
+and window shares (`apps/web/src/lib/sharedLock.ts`), reread the stored value and apply them to it.
+A new store that overwrites its entry brings the lost updates back. Origins without Web Locks, such
+as plain HTTP on a LAN, get no lock, and neither does the save a closing page makes.
+
 ## Durable intent and side effects
 
 Orchestration state is decided as events, and persisted projections are the source of truth once
@@ -63,6 +71,18 @@ provider cannot roll back its conversation, reject the revert before touching th
 
 Thread settlement is server-owned. Clients render persisted settlement state rather than deriving it
 from local clocks or PR caches.
+
+## Desktop windows
+
+One desktop window is main. It alone hosts previews and receives SnapShots, CLI activations, and web
+links; two hosts would duplicate guests or unregister each other. Additional windows are ordinary
+app windows that behave like web clients for those features.
+
+Desktop IPC answers the top frame of any app window, never preview guests or popups. A feature main
+hosts needs both halves: the preload leaves its bridge out of additional windows, and its IPC methods
+are registered `mainOnly`. SnapShot is the exception: any app window may change its settings, so the
+bridge stays and each handler that delivers a capture checks for main. Act on the sender's window
+for anything tied to the window that asked.
 
 ## Desktop process isolation
 

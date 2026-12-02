@@ -247,6 +247,8 @@ function layerTest(input: {
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly createdWindowOptions?: Electron.BrowserWindowConstructorOptions[];
+  /** Whether each created window was registered to run the app renderer. */
+  readonly createdAsApp?: boolean[];
   readonly desktopSettings?: DesktopAppSettings.DesktopSettings;
   readonly mainWindowBoundsUpdates?: DesktopAppSettings.DesktopWindowBounds[];
   readonly mainWindowMaximizedUpdates?: boolean[];
@@ -262,6 +264,8 @@ function layerTest(input: {
   readonly previewZoomReapplies?: number[];
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
   readonly focusedWindow?: Electron.BrowserWindow;
+  /** What ElectronWindow picks for app commands; its own tests cover how it picks. */
+  readonly focusedAppWindow?: Electron.BrowserWindow;
   readonly fallbackWindow?: Electron.BrowserWindow;
   readonly platform?: NodeJS.Platform;
   readonly appearanceWindows?: ReadonlyArray<{
@@ -306,24 +310,16 @@ function layerTest(input: {
     applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
   } satisfies DesktopAppSettings.DesktopAppSettings["Service"]);
 
-  const appWindows: Electron.BrowserWindow[] = [];
   const layerElectronWindow = Layer.succeed(ElectronWindow.ElectronWindow, {
     create: (options, behavior) =>
       Effect.gen(function* () {
         input.createdWindowOptions?.push(options);
+        input.createdAsApp?.push(behavior?.app === true);
         const index = yield* Ref.getAndUpdate(input.createCount, (count) => count + 1);
         yield* input.onWindowCreate ?? Effect.void;
-        const window =
-          index === 0 ? input.window : (input.laterWindows?.[index - 1] ?? input.window);
-        if (behavior?.app === true) appWindows.push(window);
-        return window;
+        return index === 0 ? input.window : (input.laterWindows?.[index - 1] ?? input.window);
       }),
-    appWindowFor: (webContentsId) =>
-      Effect.sync(() =>
-        Option.fromNullishOr(
-          appWindows.find((window) => window.webContents.id === webContentsId) ?? null,
-        ),
-      ),
+    appWindowFor: () => Effect.succeedNone,
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
       Effect.map(Option.orElse(() => Option.fromNullishOr(input.fallbackWindow ?? null))),
@@ -332,11 +328,10 @@ function layerTest(input: {
       input.focusedWindow === undefined
         ? Ref.get(input.mainWindow)
         : Effect.succeedSome(input.focusedWindow),
-    focusedAppWindow: Effect.suspend(() =>
-      input.focusedWindow !== undefined && appWindows.includes(input.focusedWindow)
-        ? Effect.succeedSome(input.focusedWindow)
-        : Ref.get(input.mainWindow),
-    ),
+    focusedAppWindow:
+      input.focusedAppWindow === undefined
+        ? Ref.get(input.mainWindow)
+        : Effect.succeedSome(input.focusedAppWindow),
     setMain: (window) => Ref.set(input.mainWindow, Option.some(window)),
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
@@ -1098,18 +1093,22 @@ describe("DesktopWindow", () => {
       const additional = makeFakeBrowserWindow();
       const createCount = yield* Ref.make(0);
       const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdAsApp: boolean[] = [];
       const layer = layerTest({
         window: main.window,
         laterWindows: [additional.window],
         createCount,
         mainWindow,
-        focusedWindow: additional.window,
+        focusedAppWindow: additional.window,
+        createdAsApp,
       });
 
       yield* Effect.gen(function* () {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
         yield* desktopWindow.openNewWindow;
+        // ElectronWindow only picks windows registered as app windows for these commands.
+        assert.deepEqual(createdAsApp, [true, true]);
 
         yield* desktopWindow.zoomMain("in");
         yield* desktopWindow.runMainContentsCommand("reload");

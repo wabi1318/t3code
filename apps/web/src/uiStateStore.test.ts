@@ -16,6 +16,7 @@ import {
   resolveProjectExpanded,
   setProjectExpanded,
   type UiState,
+  useUiStateStore,
 } from "./uiStateStore";
 
 function makeUiState(overrides: Partial<UiState> = {}): UiState {
@@ -311,6 +312,35 @@ describe("uiStateStore persistence", () => {
     expect(
       persistUiStateChanges([(state) => setProjectExpanded(state, "a", false)], makeUiState()),
     ).toBeNull();
+  });
+
+  it("retries after failed writes, keeping the first of many unsaved changes", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {});
+    try {
+      const setItem = vi.spyOn(localStorageStub, "setItem").mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+      const changes = ["first", ...Array.from({ length: 250 }, (_, index) => `project-${index}`)];
+      for (const project of changes) useUiStateStore.getState().setProjectExpanded(project, false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(localStorageStub.getItem(PERSISTED_STATE_KEY)).toBeNull();
+
+      // Storage accepts writes again, and another window saves before the retry.
+      setItem.mockRestore();
+      persistState(makeUiState({ projectOrder: ["other"] }));
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      const saved = parsePersistedState(
+        JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
+      );
+      expect(saved.projectOrder).toEqual(["other"]);
+      expect(saved.projectExpandedById).toEqual(
+        Object.fromEntries(changes.map((project) => [project, false])),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("restores the sidebar project scope across reloads", () => {
