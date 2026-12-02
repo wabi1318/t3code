@@ -89,6 +89,7 @@
   "9d2c1417fb5f62ec": "Show All",
   "4b375f39bfce229e": "Quit {appName}",
   "83506e64878b7b48": "File",
+  "9268423936e5989f": "New Window",
   "b1f24efbd4e80225": "Close Developer Tools",
   "2c85ee66be8b81b5": "Close Window",
   "a4bf583403a4125b": "Exit",
@@ -118,11 +119,11 @@
   "c20a9deaed71bd1c": "Zoom",
   "d207ba3a23f94223": "Bring All to Front",
   "7a72a6736dd09f82": "Help",
+  "0be37de383f219f9": "Copy Link to Highlight",
   "953979a4737f48fa": "No suggestions",
   "202e13f15a3dcd30": "Copy Link",
   "8af79268f2349f4c": "Copy Email Address",
   "a9f9254d458e49fe": "Copy Image",
   "9c1b20fbc881de5d": "Desktop config",
-  "1b14230874f19eb9": "Images",
-  "0be37de383f219f9": "Copy Link to Highlight"
+  "1b14230874f19eb9": "Images"
 }

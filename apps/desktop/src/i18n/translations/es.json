@@ -89,6 +89,7 @@
   "9d2c1417fb5f62ec": "Mostrar todo",
   "4b375f39bfce229e": "Salir de {appName}",
   "83506e64878b7b48": "Archivo",
+  "9268423936e5989f": "Nueva ventana",
   "b1f24efbd4e80225": "Cerrar las herramientas de desarrollo",
   "2c85ee66be8b81b5": "Cerrar ventana",
   "a4bf583403a4125b": "Salir",
@@ -118,11 +119,11 @@
   "c20a9deaed71bd1c": "Zoom",
   "d207ba3a23f94223": "Traer todo al frente",
   "7a72a6736dd09f82": "Ayuda",
+  "0be37de383f219f9": "Copiar enlace al texto resaltado",
   "953979a4737f48fa": "Sin sugerencias",
   "202e13f15a3dcd30": "Copiar enlace",
   "8af79268f2349f4c": "Copiar dirección de correo",
   "a9f9254d458e49fe": "Copiar imagen",
   "9c1b20fbc881de5d": "Configuración de escritorio",
-  "1b14230874f19eb9": "Imágenes",
-  "0be37de383f219f9": "Copiar enlace al texto resaltado"
+  "1b14230874f19eb9": "Imágenes"
 }
