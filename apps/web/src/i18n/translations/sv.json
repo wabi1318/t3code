@@ -13359,5 +13359,11 @@
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}",
   "0ab16faca23d31b4": "Bifoga i chatten",
   "5fa1bf9356566f49": "Öppna chatten som den här skärmbilden eller inspelningen kommer från och försök igen.",
-  "fe58cbefbe807434": "Försök igen eller ta bort misslyckade filuppladdningar innan du sparar denna prompt"
+  "fe58cbefbe807434": "Försök igen eller ta bort misslyckade filuppladdningar innan du sparar denna prompt",
+  "5e792e1574db5465": "Chatt: fokusera huvudchatten",
+  "6eed23925a7af6e5": "Chatt: fokusera sidochatten",
+  "0a8cb68815e8bc47": "Sidochatt: föregående",
+  "2bb6c7deae7c8505": "Sidochatt: nästa",
+  "705e509130d099de": "Sidofält: sök projekt",
+  "4f02f12352024898": "Tråd: ta bort"
 }
