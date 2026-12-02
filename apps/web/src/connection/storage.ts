@@ -44,6 +44,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { m } from "../i18n/messages";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
+import { acquireSharedLock } from "../lib/sharedLock";
 
 const DATABASE_NAME = "t3code:connection-runtime";
 const DATABASE_VERSION = 5;
@@ -551,6 +552,17 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   };
 }
 
+const CONNECTION_CATALOG_LOCK = "t3code:connection-catalog";
+
+// Desktop windows and browser tabs each save the whole catalog, so a change rereads it and saves
+// under a lock they all share; otherwise one window's save drops what another just added.
+const withSharedCatalogLock = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.promise(() => acquireSharedLock(CONNECTION_CATALOG_LOCK)),
+    () => effect,
+    (release) => Effect.sync(release),
+  );
+
 interface CatalogStore {
   readonly read: Effect.Effect<ConnectionCatalogDocumentType, ConnectionTransientError>;
   readonly update: (
@@ -558,11 +570,53 @@ interface CatalogStore {
   ) => Effect.Effect<void, ConnectionTransientError>;
 }
 
+function savedByNewerVersion(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "schemaVersion" in parsed &&
+      typeof parsed.schemaVersion === "number" &&
+      parsed.schemaVersion > EMPTY_CONNECTION_CATALOG_DOCUMENT.schemaVersion
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStore")(function* (
   backend: CatalogBackend,
 ) {
   const state = yield* Ref.make<Option.Option<ConnectionCatalogDocumentType>>(Option.none());
   const lock = yield* Semaphore.make(1);
+
+  const recoverCorruptCatalog = Effect.fn("web.connectionStorage.recoverCorruptCatalog")(function* (
+    raw: string,
+    error: ConnectionTransientError,
+  ) {
+    yield* Effect.logWarning("Discarding a corrupt web connection catalog.", {
+      error: error.message,
+    });
+    if (backend.quarantine !== undefined) {
+      yield* backend.quarantine(raw).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not quarantine the corrupt web connection catalog.", {
+            error: cause.message,
+          }),
+        ),
+      );
+    }
+    const encoded = yield* encodeCatalog(EMPTY_CONNECTION_CATALOG_DOCUMENT);
+    yield* backend.write(encoded).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not persist the recovered web connection catalog.", {
+          error: cause.message,
+        }),
+      ),
+    );
+    return EMPTY_CONNECTION_CATALOG_DOCUMENT;
+  });
 
   const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* () {
     const cached = yield* Ref.get(state);
@@ -574,29 +628,22 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
         Effect.catch((error) =>
-          Effect.gen(function* () {
-            yield* Effect.logWarning("Discarding a corrupt web connection catalog.", {
-              error: error.message,
-            });
-            if (backend.quarantine !== undefined) {
-              yield* backend.quarantine(raw).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Could not quarantine the corrupt web connection catalog.", {
-                    error: cause.message,
-                  }),
-                ),
-              );
-            }
-            const encoded = yield* encodeCatalog(EMPTY_CONNECTION_CATALOG_DOCUMENT);
-            yield* backend.write(encoded).pipe(
-              Effect.catch((cause) =>
-                Effect.logWarning("Could not persist the recovered web connection catalog.", {
-                  error: cause.message,
+          savedByNewerVersion(raw)
+            ? // An older version shows no connections and leaves the newer catalog in place.
+              Effect.logWarning("A newer version saved the web connection catalog.", {
+                error: error.message,
+              }).pipe(Effect.as(EMPTY_CONNECTION_CATALOG_DOCUMENT))
+            : // Another window may be recovering it too, so look again under the shared lock.
+              withSharedCatalogLock(
+                Effect.gen(function* () {
+                  const again = yield* backend.read;
+                  if (again === null || again.trim() === "")
+                    return EMPTY_CONNECTION_CATALOG_DOCUMENT;
+                  return yield* decodeCatalog(again).pipe(
+                    Effect.catch((cause) => recoverCorruptCatalog(again, cause)),
+                  );
                 }),
               ),
-            );
-            return EMPTY_CONNECTION_CATALOG_DOCUMENT;
-          }),
         ),
       );
     }
@@ -604,15 +651,40 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
     return catalog;
   });
 
+  // A catalog saved by a newer version fails the update rather than being replaced. Damaged data
+  // falls back to the copy this tab already read, or is recovered the way a first load does.
+  const loadLatest = Effect.fn("web.connectionStorage.loadLatestCatalog")(function* () {
+    const raw = yield* backend.read;
+    if (raw === null || raw.trim() === "") return EMPTY_CONNECTION_CATALOG_DOCUMENT;
+    return yield* decodeCatalog(raw).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (savedByNewerVersion(raw)) return yield* error;
+          const cached = yield* Ref.get(state);
+          if (Option.isNone(cached)) return yield* recoverCorruptCatalog(raw, error);
+          yield* Effect.logWarning(
+            "Replacing a corrupt web connection catalog with this tab's copy.",
+            {
+              error: error.message,
+            },
+          );
+          return cached.value;
+        }),
+      ),
+    );
+  });
+
   const read = lock.withPermits(1)(loadUnlocked());
   const update: CatalogStore["update"] = Effect.fn("web.connectionStorage.updateCatalog")(
     function* (transform) {
       yield* lock.withPermits(1)(
-        Effect.gen(function* () {
-          const next = transform(yield* loadUnlocked());
-          yield* backend.write(yield* encodeCatalog(next));
-          yield* Ref.set(state, Option.some(next));
-        }),
+        withSharedCatalogLock(
+          Effect.gen(function* () {
+            const next = transform(yield* loadLatest());
+            yield* backend.write(yield* encodeCatalog(next));
+            yield* Ref.set(state, Option.some(next));
+          }),
+        ),
       );
     },
   );

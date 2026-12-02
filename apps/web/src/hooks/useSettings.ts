@@ -31,6 +31,7 @@ import {
   splitSharedServerPatch,
   supportsSharedSettingsSync,
 } from "@t3tools/client-runtime/state/shared-settings";
+import { acquireSharedLock } from "~/lib/sharedLock";
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {
@@ -154,9 +155,11 @@ async function hydrateClientSettings(): Promise<void> {
       if (hydrationGeneration !== clientSettingsHydrationGeneration) {
         return;
       }
-      if (persistedSettings) {
-        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
-      }
+      showStoredClientSettings(
+        persistedSettings
+          ? { ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings }
+          : DEFAULT_CLIENT_SETTINGS,
+      );
       unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
         refreshClientSettingsFromOtherTab,
       );
@@ -187,7 +190,7 @@ function refreshClientSettingsFromOtherTab(): void {
   void enqueueClientSettingsPersistence(async () => {
     const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
     if (persistedSettings) {
-      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
+      showStoredClientSettings({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
     }
   }).catch((error) => {
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} refresh failed`, {
@@ -197,8 +200,75 @@ function refreshClientSettingsFromOtherTab(): void {
   });
 }
 
-const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<void> =>
-  ensureLocalApi().persistence.setClientSettings(settings);
+const CLIENT_SETTINGS_LOCK = "t3code:client-settings";
+
+type ClientSettingsChange = (current: ClientSettings) => ClientSettings;
+// Changes shown before their save finishes, replayed over whatever the snapshot is replaced with.
+const pendingClientSettingsChanges: ClientSettingsChange[] = [];
+// The stored settings as last read or saved, for when nothing has been stored yet.
+let lastStoredClientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
+
+function showStoredClientSettings(stored: ClientSettings): void {
+  lastStoredClientSettings = stored;
+  replaceClientSettingsSnapshot(
+    pendingClientSettingsChanges.reduce((settings, change) => {
+      // A change that no longer applies, such as a profile past the limit, fails in its own save.
+      try {
+        return change(settings);
+      } catch {
+        return settings;
+      }
+    }, stored),
+  );
+}
+
+function forgetPendingClientSettingsChange(change: ClientSettingsChange): void {
+  const index = pendingClientSettingsChanges.indexOf(change);
+  if (index >= 0) pendingClientSettingsChanges.splice(index, 1);
+}
+
+/**
+ * Desktop windows and browser tabs each hold a copy, so a change is an operation applied to the
+ * latest stored settings under a shared lock, rather than this window's copy written over them.
+ */
+async function saveClientSettingsChange(change: ClientSettingsChange): Promise<ClientSettings> {
+  const release = await acquireSharedLock(CLIENT_SETTINGS_LOCK);
+  try {
+    const persistence = ensureLocalApi().persistence;
+    const latest = await persistence.getClientSettings();
+    if (latest !== null) lastStoredClientSettings = { ...DEFAULT_CLIENT_SETTINGS, ...latest };
+    const next = change(lastStoredClientSettings);
+    await persistence.setClientSettings(next);
+    forgetPendingClientSettingsChange(change);
+    showStoredClientSettings(next);
+    return next;
+  } finally {
+    release();
+  }
+}
+
+/** Shows `change` at once and saves it on the latest settings; undoes it if the save fails. */
+export function persistOptimisticClientSettingsUpdate(
+  change: ClientSettingsChange,
+): Promise<ClientSettings> {
+  let shown: ClientSettings;
+  try {
+    shown = change(getClientSettingsSnapshot());
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  pendingClientSettingsChanges.push(change);
+  replaceClientSettingsSnapshot(shown);
+  return enqueueClientSettingsPersistence(async () => {
+    try {
+      return await saveClientSettingsChange(change);
+    } catch (error) {
+      forgetPendingClientSettingsChange(change);
+      showStoredClientSettings(lastStoredClientSettings);
+      throw error;
+    }
+  });
+}
 
 function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A> {
   const result = clientSettingsPersistenceQueue.then(work);
@@ -211,15 +281,17 @@ function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A>
 
 export function persistClientSettingsPatch(
   patch: ClientSettingsPatch,
-  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
+  persist?: (settings: ClientSettings) => Promise<void>,
 ): Promise<void> {
+  const change: ClientSettingsChange = (settings) => ({ ...settings, ...patch });
   // Patches queued before hydration must publish before newer optimistic patches.
   const deferPatch =
     clientSettingsHydrationStatus !== "ready" || deferredClientSettingsPatchCount > 0;
   if (deferPatch) {
     deferredClientSettingsPatchCount += 1;
   } else {
-    replaceClientSettingsSnapshot({ ...getClientSettingsSnapshot(), ...patch });
+    if (persist === undefined) pendingClientSettingsChanges.push(change);
+    replaceClientSettingsSnapshot(change(getClientSettingsSnapshot()));
   }
   return enqueueClientSettingsPersistence(async () => {
     if (deferPatch) {
@@ -230,16 +302,25 @@ export function persistClientSettingsPatch(
       } finally {
         deferredClientSettingsPatchCount -= 1;
       }
+      if (persist === undefined) pendingClientSettingsChanges.push(change);
     }
     // Also reapplies an optimistic patch that a refresh from another tab replaced.
     const current = getClientSettingsSnapshot();
     if (
       !Object.entries(patch).every(([key, value]) => current[key as keyof ClientSettings] === value)
     ) {
-      replaceClientSettingsSnapshot({ ...current, ...patch });
+      replaceClientSettingsSnapshot(change(current));
+    }
+    if (persist === undefined) {
+      await saveClientSettingsChange(change);
+      return;
     }
     await persist(getClientSettingsSnapshot());
   }).catch((error) => {
+    if (persist === undefined) {
+      forgetPendingClientSettingsChange(change);
+      showStoredClientSettings(lastStoredClientSettings);
+    }
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
       operation: "persist",
       ...safeErrorLogAttributes(error),
@@ -250,12 +331,13 @@ export function persistClientSettingsPatch(
 /** Reapply to newer snapshots after pending writes to avoid losing concurrent changes. */
 export async function persistClientSettingsUpdate(
   update: (current: ClientSettings) => ClientSettings,
-  persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
+  persist?: (settings: ClientSettings) => Promise<void>,
 ): Promise<ClientSettings> {
   return enqueueClientSettingsPersistence(async () => {
     if (clientSettingsHydrationStatus !== "ready") {
       await hydrateClientSettings();
     }
+    if (persist === undefined) return saveClientSettingsChange(update);
     for (;;) {
       const current = getClientSettingsSnapshot();
       const next = update(current);
@@ -819,6 +901,8 @@ export function __resetClientSettingsPersistenceForTests(): void {
   clientSettingsHydrationPromise = null;
   clientSettingsPersistenceQueue = Promise.resolve();
   deferredClientSettingsPatchCount = 0;
+  pendingClientSettingsChanges.length = 0;
+  lastStoredClientSettings = DEFAULT_CLIENT_SETTINGS;
   unsubscribeOtherTabClientSettings?.();
   unsubscribeOtherTabClientSettings = null;
   clientSettingsListeners.clear();
