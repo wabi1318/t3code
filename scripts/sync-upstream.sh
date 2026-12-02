@@ -5,7 +5,7 @@
 #   scripts/sync-upstream.sh prepare            fetch and merge in .t3/upstream-sync
 #                                               exit 0 merged cleanly, 2 conflicts left in the worktree, 3 up to date
 #   scripts/sync-upstream.sh verify             install and run check:changed against upstream/main
-#   scripts/sync-upstream.sh publish [body.md]  push, open a PR into main, merge it, close the sync issue
+#   scripts/sync-upstream.sh publish [body.md]  merge the sync PR into main and remove the worktree
 #   scripts/sync-upstream.sh auto               all of the above, with Codex resolving conflicts and failures
 #   scripts/sync-upstream.sh install|uninstall  run `auto` from launchd daily at 17:15 (macOS)
 #
@@ -106,6 +106,8 @@ publish() {
     gh issue close "$issue" --repo "$repo" --comment "Merged in $pr."
   done
   git -C "$root" fetch -q origin main
+  git merge-base --is-ancestor HEAD origin/main || fail "origin/main does not contain the published sync; leaving $wt"
+  git -C "$root" worktree remove "$wt" || fail "merged $pr but could not remove $wt"
   echo "merged $pr"
 }
 

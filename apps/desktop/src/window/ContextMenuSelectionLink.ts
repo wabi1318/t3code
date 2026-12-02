@@ -23,7 +23,11 @@ export async function createContextMenuSelectionLink(
   ) {
     return null;
   }
-  const selectionHref = selectionUrl.href;
+  // A copied link gets shared, so it must not carry the page's sign-in credentials.
+  const sharedUrl = new URL(selectionUrl.href);
+  sharedUrl.username = "";
+  sharedUrl.password = "";
+  const selectionHref = sharedUrl.href;
   sourceUrl.hash = "";
   selectionUrl.hash = "";
   return selectionUrl.href === sourceUrl.href ? selectionHref : null;

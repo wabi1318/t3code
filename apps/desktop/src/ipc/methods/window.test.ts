@@ -131,6 +131,37 @@ describe("getLocalEnvironmentBootstraps", () => {
     ),
   );
 
+  it.effect("includes the token only once the backend has reported ready", () =>
+    Effect.gen(function* () {
+      const result = yield* getLocalEnvironmentBootstraps.handler();
+
+      assert.deepEqual(result, [
+        {
+          id: "wsl:default",
+          label: "WSL (Ubuntu)",
+          runningDistro: "Ubuntu",
+          httpBaseUrl: "http://127.0.0.1:3774/",
+          wsBaseUrl: "ws://127.0.0.1:3774/",
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        bootstrapsLayer([
+          {
+            ...defaultWslInstance,
+            snapshot: Effect.succeed({
+              desiredRunning: true,
+              ready: false,
+              activePid: Option.some(123),
+              restartAttempt: 0,
+              restartScheduled: false,
+            }),
+          },
+        ]),
+      ),
+    ),
+  );
+
   it.effect("publishes a pending bootstrap only while a transient retry is scheduled", () => {
     const retryingConfig: DesktopBackendManager.DesktopBackendStartConfig = {
       ...readyWslConfig,
@@ -240,6 +271,7 @@ describe("installRelayTelemetryEnabled", () => {
     env: NodeJS.ProcessEnv,
     policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
     loginShellEnv: NodeJS.ProcessEnv = {},
+    shellAnswered = true,
   ) =>
     Effect.gen(function* () {
       const listeners = new Map<string, DesktopIpc.DesktopIpcSyncListener>();
@@ -262,6 +294,7 @@ describe("installRelayTelemetryEnabled", () => {
           awaitDiscovery: Effect.succeed(true),
           awaitUserShellDiscovery: Effect.succeed(true),
           discoveryFinished: Effect.sync(() => discoveryFinished),
+          environmentDiscovered: Effect.sync(() => discoveryFinished && shellAnswered),
           updates: Stream.empty,
         }),
         Effect.provide(
@@ -299,6 +332,11 @@ describe("installRelayTelemetryEnabled", () => {
       assert.deepEqual(
         yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "true" }),
         { beforeDiscovery: null, afterDiscovery: true },
+      );
+      // Retries that run out leave only the cached preference, which is not current consent.
+      assert.deepEqual(
+        yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined, {}, false),
+        { beforeDiscovery: null, afterDiscovery: false },
       );
     }),
   );

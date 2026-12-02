@@ -18,8 +18,8 @@ const MODEL_VENDOR_ICON_KINDS: Readonly<Record<string, string>> = {
   openai: "codex",
   "openai-codex": "codex",
   anthropic: "claudeAgent",
-  xai: "grok",
-  "grok-cli": "grok",
+  xai: "xai",
+  "grok-cli": "xai",
   deepseek: "deepseek",
 };
 

@@ -112,9 +112,9 @@ export function BrowserFindBar(props: {
   };
   const label =
     status === "error"
-      ? "Search failed"
+      ? gt("Search failed")
       : status === "searching"
-        ? "Searching…"
+        ? gt("Searching…")
         : query
           ? `${result?.activeMatchOrdinal ?? 0}/${result?.matches ?? 0}`
           : "";
@@ -129,10 +129,6 @@ export function BrowserFindBar(props: {
           event.preventDefault();
           event.stopPropagation();
           closeFind();
-        } else if (event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!navigationDisabled) searchPage(query, false, !event.shiftKey);
         }
       }}
     >
@@ -150,6 +146,13 @@ export function BrowserFindBar(props: {
             const text = event.target.value;
             setQuery(text);
             searchPage(text, true);
+          }}
+          onKeyDown={(event) => {
+            const { isComposing, keyCode } = event.nativeEvent;
+            if (event.key !== "Enter" || isComposing || keyCode === 229) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!navigationDisabled) searchPage(query, false, !event.shiftKey);
           }}
         />
         <InputGroupAddon align="inline-end" inset="pill">

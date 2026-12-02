@@ -93,7 +93,7 @@ process.exit(response.status);
   });
 }
 
-test("publication keeps the verified upstream snapshot when the remote advances", (t) => {
+function runPublication(t, { failFinalFetch = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-publish-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, ".t3/upstream-sync"), { recursive: true });
@@ -109,6 +109,7 @@ fs.appendFileSync(dir + '/git-calls', JSON.stringify(args) + '\\n');
 if (args[0] === 'rev-parse') process.stdout.write(dir + '/.git');
 if (args[0] === 'remote') process.stdout.write('https://github.com/owner/fork.git');
 if (args[0] === 'fetch' && args.some(arg => arg.startsWith('https://'))) fs.writeFileSync(dir + '/upstream-moved', '');
+if (args[0] === 'fetch' && process.env.FAIL_FINAL_FETCH === '1' && fs.existsSync(dir + '/merged')) process.exit(1);
 if (args[0] === 'merge-base' && fs.existsSync(dir + '/upstream-moved')) process.exit(1);
 `,
     { mode: 0o755 },
@@ -116,9 +117,11 @@ if (args[0] === 'merge-base' && fs.existsSync(dir + '/upstream-moved')) process.
   fs.writeFileSync(
     path.join(dir, "gh"),
     `#!/usr/bin/env node
+const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] === 'repo') process.stdout.write('owner/fork');
 if (args[0] === 'pr' && args[1] === 'create') process.stdout.write('https://github.com/owner/fork/pull/1');
+if (args[0] === 'pr' && args[1] === 'merge') fs.writeFileSync(process.env.RUNNER_TEMP + '/merged', '');
 `,
     { mode: 0o755 },
   );
@@ -127,17 +130,40 @@ if (args[0] === 'pr' && args[1] === 'create') process.stdout.write('https://gith
     [path.join(__dirname, "../../scripts/sync-upstream.sh"), "publish"],
     {
       cwd: dir,
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir },
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        RUNNER_TEMP: dir,
+        FAIL_FINAL_FETCH: failFinalFetch ? "1" : "0",
+      },
       encoding: "utf8",
     },
   );
-  assert.equal(run.status, 0, run.stderr);
   const calls = fs
     .readFileSync(path.join(dir, "git-calls"), "utf8")
     .trim()
     .split("\n")
     .map(JSON.parse);
-  assert.ok(calls.some((args) => args[0] === "fetch" && args.includes("origin")));
+  return { dir, run, calls };
+}
+
+test("publication keeps the verified upstream snapshot and removes the worktree after merging", (t) => {
+  const { dir, run, calls } = runPublication(t);
+  assert.equal(run.status, 0, run.stderr);
   assert.ok(calls.some((args) => args[0] === "push"));
   assert.equal(fs.existsSync(path.join(dir, "upstream-moved")), false);
+  assert.deepEqual(calls.slice(-3), [
+    ["fetch", "-q", "origin", "main"],
+    ["merge-base", "--is-ancestor", "HEAD", "origin/main"],
+    ["worktree", "remove", path.join(dir, ".t3/upstream-sync")],
+  ]);
+});
+
+test("publication leaves the sync worktree intact if the final fetch fails", (t) => {
+  const { run, calls } = runPublication(t, { failFinalFetch: true });
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(
+    calls.some((args) => args[0] === "worktree" && args[1] === "remove"),
+    false,
+  );
 });
