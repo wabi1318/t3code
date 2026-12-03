@@ -96,6 +96,8 @@ export class DesktopShellEnvironment extends Context.Service<
     readonly awaitUserShellDiscovery: Effect.Effect<boolean>;
     /** Whether discovery has settled (the user's shell answered or retries ran out), without waiting. */
     readonly discoveryFinished: Effect.Effect<boolean>;
+    /** Whether the user's shell (or the only shell, when none is set) answered, without waiting. */
+    readonly environmentDiscovered: Effect.Effect<boolean>;
     readonly updates: Stream.Stream<DesktopShellEnvironmentSnapshot>;
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
@@ -725,6 +727,12 @@ export const make = Effect.gen(function* () {
   const latest = yield* Ref.make<Option.Option<DesktopShellEnvironmentSnapshot>>(Option.none());
   const discovered = yield* Deferred.make<ShellDiscovery>();
   const settledDiscovery = yield* Deferred.make<void>();
+  // A fallback shell's PATH can miss folders the user's own shell adds, so keep asking that shell.
+  const awaitsUserShell = listUserShells(inherited).length > 0;
+  const settled = ({ prepared, fromUserShell }: ShellDiscovery) =>
+    fromUserShell || (prepared && !awaitsUserShell);
+  // A fallback shell's values, like cached ones, do not state the user's current consent.
+  const shellAnswered = yield* Ref.make(false);
   const publish = Effect.fn("desktop.shellEnvironment.publish")(function* (
     patch: ShellEnvironmentPatch,
     discovered = false,
@@ -754,6 +762,7 @@ export const make = Effect.gen(function* () {
       const patch = Object.fromEntries(
         Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
       );
+      if (settled(discovery)) yield* Ref.set(shellAnswered, true);
       if (prepared || Option.isNone(yield* Ref.get(latest))) yield* publish(patch, prepared);
       if (prepared) {
         const cached = Object.fromEntries(
@@ -774,10 +783,6 @@ export const make = Effect.gen(function* () {
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
   );
-  // A fallback shell's PATH can miss folders the user's own shell adds, so keep asking that shell.
-  const awaitsUserShell = listUserShells(inherited).length > 0;
-  const settled = ({ prepared, fromUserShell }: ShellDiscovery) =>
-    fromUserShell || (prepared && !awaitsUserShell);
   const refresh = probe(STARTUP_PROBE).pipe(
     Effect.onExit((exit) => Deferred.done(discovered, exit)),
     Effect.flatMap((discovery) =>
@@ -853,6 +858,7 @@ export const make = Effect.gen(function* () {
       Effect.map(({ fromUserShell }) => fromUserShell),
     ),
     discoveryFinished: Deferred.isDone(settledDiscovery),
+    environmentDiscovered: Ref.get(shellAnswered),
     updates,
   });
 });

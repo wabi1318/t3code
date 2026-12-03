@@ -124,6 +124,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           awaitDiscovery: Effect.succeed(true),
           awaitUserShellDiscovery: Effect.succeed(true),
           discoveryFinished: Effect.succeed(true),
+          environmentDiscovered: Effect.succeed(true),
           updates: Stream.empty,
         }),
         Effect.provideService(DesktopAppSettings.DesktopAppSettings, {

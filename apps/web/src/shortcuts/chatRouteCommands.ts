@@ -1,9 +1,10 @@
-import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthPreviewOperateScope, EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
+import { openBrowserFind } from "../browser/browserFind";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -187,6 +188,17 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.zoomOut": zoomCommand("zoom-out"),
       "preview.resetZoom": zoomCommand("reset-zoom"),
       "preview.find": (event) => {
+        const target = document.activeElement?.closest<HTMLElement>("[data-browser-find-tab]");
+        const tabId = target?.dataset.browserFindTab;
+        if (tabId) {
+          // The tab carries its own environment, so a preview open over another route is checked.
+          const tabEnvironmentId = target?.dataset.browserFindEnvironment;
+          if (!tabEnvironmentId || !canOperatePreview(EnvironmentId.make(tabEnvironmentId)))
+            return false;
+          claim(event);
+          openBrowserFind(tabId);
+          return;
+        }
         if (!isPanelFindAvailable()) return false;
         const environmentId = readRouteEnvironmentId();
         if (!environmentId || !canOperatePreview(environmentId)) return false;

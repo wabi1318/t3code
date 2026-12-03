@@ -114,7 +114,9 @@ describe("preview commands", () => {
       );
     using stack = new DisposableStack();
     stack.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
-    using _focus = vi.spyOn(previewFocus, "isPanelFindAvailable").mockReturnValue(true);
+    vi.stubGlobal("document", { activeElement: null });
+    stack.defer(() => vi.unstubAllGlobals());
+    using focused = vi.spyOn(previewFocus, "isPanelFindAvailable").mockReturnValue(true);
     using _scope = vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
     using dispatch = vi.spyOn(previewActions, "dispatchPreviewAction").mockImplementation(() => {});
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
@@ -127,6 +129,12 @@ describe("preview commands", () => {
     register.mock.calls[0]![0][command]!(event);
 
     expect(dispatch).toHaveBeenCalledWith(action);
+    if (command === "preview.find") {
+      dispatch.mockClear();
+      focused.mockReturnValue(false);
+      expect(register.mock.calls[0]![0][command]!(event)).toBe(false);
+      expect(dispatch).not.toHaveBeenCalled();
+    }
   });
 
   it("preview.find leaves the key unclaimed on non-thread chat routes", () => {
@@ -137,6 +145,8 @@ describe("preview commands", () => {
       state: { matches: [{ routeId: "/_chat/pull-requests", params: {} }] },
     } as unknown as AnyRouter;
     using stack = new DisposableStack();
+    vi.stubGlobal("document", { activeElement: null });
+    stack.defer(() => vi.unstubAllGlobals());
     stack.defer(installChatRouteCommands(router));
     const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as KeyboardEvent;
 
