@@ -141,9 +141,9 @@ export default function TrajectoryPanel({
       const ordinal = item.runId && runs.get(item.runId);
       const title = item.runId
         ? ordinal
-          ? gt("Turn {number}", { number: ordinal })
+          ? gt`Turn ${{ number: ordinal }}`
           : `Turn · ${item.runId}`
-        : gt("Between turns");
+        : gt`Between turns`;
       rows.push({
         kind: "turn",
         key: group + record.key,
@@ -160,7 +160,7 @@ export default function TrajectoryPanel({
       kind: "record",
       key: record.key,
       record,
-      step: step && step.id !== previousStep ? gt("Step {number}", { number: step.ordinal }) : null,
+      step: step && step.id !== previousStep ? gt`Step ${{ number: step.ordinal }}` : null,
     });
     previousStep = item.providerTurnId;
   }
@@ -188,10 +188,10 @@ export default function TrajectoryPanel({
         input: { threadId: threadRef.threadId, ...(workAnchorId ? { workAnchorId } : {}) },
       });
       if (result._tag === "Failure" || result.value._tag === "error")
-        setLoadError(gt("Could not load history. Try again."));
+        setLoadError(gt`Could not load history. Try again.`);
       else if (!workAnchorId && result.value._tag === "loaded") setFirstKey(undefined);
     } catch {
-      setLoadError(gt("Could not load history. Try again."));
+      setLoadError(gt`Could not load history. Try again.`);
     }
     loadingPage.current = false;
     setLoading(false);
@@ -200,8 +200,8 @@ export default function TrajectoryPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b p-2">
         <Input
-          aria-label={gt("Search trajectory")}
-          placeholder={gt("Search records…")}
+          aria-label={gt`Search trajectory`}
+          placeholder={gt`Search records…`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -220,8 +220,8 @@ export default function TrajectoryPanel({
             }}
           >
             {Array.from(groups).every((group) => folds.has(group))
-              ? gt("Expand all turns")
-              : gt("Collapse all turns")}
+              ? gt`Expand all turns`
+              : gt`Collapse all turns`}
           </Button>
         )}
         {!filter && (children.size > 1 || (children.size === 1 && !children.has(null))) && (
@@ -231,7 +231,7 @@ export default function TrajectoryPanel({
             aria-pressed={hideNested}
             onClick={() => setHideNested(!hideNested)}
           >
-            {hideNested ? gt("Show nested calls") : gt("Hide nested calls")}
+            {hideNested ? gt`Show nested calls` : gt`Hide nested calls`}
           </Button>
         )}
         {(hasOlder || history.error) && (
@@ -241,7 +241,7 @@ export default function TrajectoryPanel({
             disabled={loading || history.loading}
             onClick={() => void loadPage()}
           >
-            {loading || history.loading ? gt("Loading…") : gt("Load older records")}
+            {loading || history.loading ? gt`Loading…` : gt`Load older records`}
           </Button>
         )}
         {(loadError || history.error) && (
@@ -253,7 +253,7 @@ export default function TrajectoryPanel({
       <div className="min-h-0 flex-1">
         {rows.length === 0 ? (
           <p className="p-3 text-xs text-muted-foreground">
-            {records.length ? gt("No matching records.") : gt("No records yet.")}
+            {records.length ? gt`No matching records.` : gt`No records yet.`}
           </p>
         ) : (
           <LegendList<LedgerRow>
@@ -313,7 +313,7 @@ export default function TrajectoryPanel({
                       <Button
                         variant="ghost"
                         size="icon-micro"
-                        aria-label={gt("Toggle nested calls")}
+                        aria-label={gt`Toggle nested calls`}
                         aria-expanded={!folds.has(r.key)}
                         onClick={() => toggle(r.key)}
                       >
@@ -390,7 +390,7 @@ export default function TrajectoryPanel({
                       disabled={loading}
                       onClick={() => void loadPage(r.row.sourceItemId)}
                     >
-                      {gt("Load grouped work")}
+                      {gt`Load grouped work`}
                     </Button>
                   )}
                 </div>

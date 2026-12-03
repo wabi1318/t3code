@@ -112,9 +112,9 @@ export function BrowserFindBar(props: {
   };
   const label =
     status === "error"
-      ? gt("Search failed")
+      ? gt`Search failed`
       : status === "searching"
-        ? gt("Searching…")
+        ? gt`Searching…`
         : query
           ? `${result?.activeMatchOrdinal ?? 0}/${result?.matches ?? 0}`
           : "";
@@ -132,14 +132,14 @@ export function BrowserFindBar(props: {
         }
       }}
     >
-      <InputGroup variant="popover" size="lg" role="search" aria-label={gt("Find in page")}>
+      <InputGroup variant="popover" size="lg" role="search" aria-label={gt`Find in page`}>
         <InputGroupInput
           ref={inputRef}
           type="search"
           size="sm"
           value={query}
-          aria-label={gt("Find in page")}
-          placeholder={gt("Find in page")}
+          aria-label={gt`Find in page`}
+          placeholder={gt`Find in page`}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => {
@@ -170,7 +170,7 @@ export function BrowserFindBar(props: {
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Previous match")}
+            aria-label={gt`Previous match`}
             disabled={navigationDisabled}
             onClick={() => searchPage(query, false, false)}
           >
@@ -179,13 +179,13 @@ export function BrowserFindBar(props: {
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Next match")}
+            aria-label={gt`Next match`}
             disabled={navigationDisabled}
             onClick={() => searchPage(query, false)}
           >
             <ChevronDownIcon />
           </Button>
-          <Button size="icon-xs" variant="ghost" aria-label={gt("Close find")} onClick={closeFind}>
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Close find`} onClick={closeFind}>
             <XIcon />
           </Button>
         </InputGroupAddon>

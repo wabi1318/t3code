@@ -41,7 +41,7 @@ export function WorkTimelinePanel(props: {
   ) {
     return (
       <WorkTimelineFrame workspaceRoot={props.workspaceRoot}>
-        <TimelineNotice title={gt("Loading timeline…")} />
+        <TimelineNotice title={gt`Loading timeline…`} />
       </WorkTimelineFrame>
     );
   }
@@ -51,7 +51,7 @@ export function WorkTimelinePanel(props: {
       snapshot={projectVisibleThreadTimeline(items, resolve)}
       trajectory={
         props.visible && (
-          <Suspense fallback={<TimelineNotice title={gt("Loading trajectory…")} />}>
+          <Suspense fallback={<TimelineNotice title={gt`Loading trajectory…`} />}>
             <TrajectoryPanel threadRef={props.threadRef} workspaceRoot={props.workspaceRoot} />
           </Suspense>
         )
@@ -84,7 +84,7 @@ function WorkTimelineFrame(props: {
 }) {
   const gt = useGT();
   return (
-    <section aria-label={gt("Timeline")} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={gt`Timeline`} className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 border-b px-3 py-3">
         <Tooltip>
           <TooltipTrigger render={<h2 className="truncate text-sm font-medium text-foreground" />}>
@@ -111,32 +111,32 @@ function TimelineReady(props: {
     <>
       <div className="shrink-0 border-b px-3 py-3">
         <div className="flex items-baseline justify-between gap-3">
-          <p className="text-sm text-foreground">{activity ?? gt("This thread")}</p>
-          {activity ? <p className="text-xs text-muted-foreground">{gt("This thread")}</p> : null}
+          <p className="text-sm text-foreground">{activity ?? gt`This thread`}</p>
+          {activity ? <p className="text-xs text-muted-foreground">{gt`This thread`}</p> : null}
         </div>
         {snapshot.updatedAt ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            {gt("Updated {time}", { time: formatTimestamp(snapshot.updatedAt) })}
+            {gt`Updated ${{ time: formatTimestamp(snapshot.updatedAt) }}`}
           </p>
         ) : null}
       </div>
       <div
         className="flex shrink-0 flex-wrap gap-1 border-b px-2 py-1"
         role="tablist"
-        aria-label={gt("Timeline sections")}
+        aria-label={gt`Timeline sections`}
       >
         <TimelineTabButton
           selected={props.tab === "tasks"}
           onClick={() => props.onTabChange("tasks")}
         >
-          {gt("Task tree")}
+          {gt`Task tree`}
         </TimelineTabButton>
         {props.trajectory && (
           <TimelineTabButton
             selected={props.tab === "trajectory"}
             onClick={() => props.onTabChange("trajectory")}
           >
-            {gt("Trajectory")}
+            {gt`Trajectory`}
           </TimelineTabButton>
         )}
       </div>
@@ -155,13 +155,13 @@ function activitySummary(
   nodes: readonly WorkTimelineNode[],
   gt: ReturnType<typeof useGT>,
 ): string | null {
-  if (nodes.length === 0) return gt("No tasks yet.");
+  if (nodes.length === 0) return gt`No tasks yet.`;
   const counted = nodes.filter((node) => !node.compact && !node.divider);
   const running = counted.filter((node) => node.status === "in_progress").length;
-  const stopped = counted.filter((node) => node.statusLabel === gt("Stopped")).length;
+  const stopped = counted.filter((node) => node.statusLabel === gt`Stopped`).length;
   const parts = [
-    running > 0 ? gt("{count} running", { count: running }) : null,
-    stopped > 0 ? gt("{count} stopped", { count: stopped }) : null,
+    running > 0 ? gt`${{ count: running }} running` : null,
+    stopped > 0 ? gt`${{ count: stopped }} stopped` : null,
   ].filter((part) => part !== null);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -169,7 +169,7 @@ function activitySummary(
 function TaskTree(props: { readonly nodes: readonly WorkTimelineNode[] }) {
   const gt = useGT();
   if (props.nodes.length === 0) {
-    return <p className="text-sm text-muted-foreground">{gt("No tasks yet.")}</p>;
+    return <p className="text-sm text-muted-foreground">{gt`No tasks yet.`}</p>;
   }
   return (
     <ol>
@@ -355,9 +355,9 @@ function StatusIcon(props: { readonly status: WorkTimelineStatus; readonly label
   const gt = useGT();
   const className = "size-3.5";
   const icon =
-    props.label === gt("Failed") ? (
+    props.label === gt`Failed` ? (
       <CircleXIcon aria-hidden className={cn(className, "text-destructive")} />
-    ) : props.label === gt("Stopped") ? (
+    ) : props.label === gt`Stopped` ? (
       <CircleSlashIcon aria-hidden className={cn(className, "text-warning")} />
     ) : props.status === "in_progress" ? (
       <LoaderCircleIcon aria-hidden className={cn(className, "animate-spin text-primary")} />

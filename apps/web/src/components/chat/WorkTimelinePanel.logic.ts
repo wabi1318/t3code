@@ -300,8 +300,8 @@ function fileTree(
           resolve,
           id,
           sameVerb
-            ? resolve(msg("{verb} {count} files", { verb: first.verb, count: files.length }))
-            : resolve(msg("{count} files", { count: files.length })),
+            ? resolve(msg`${{ verb: first.verb }} ${{ count: files.length }} files`)
+            : resolve(msg`${{ count: files.length }} files`),
           merged.status,
           "",
           merged.label,
@@ -598,8 +598,8 @@ function searchPhrase(
   return {
     title:
       kind === "files"
-        ? resolve(msg("Searched files for {query}", { query: short }))
-        : resolve(msg("Searched the web for {query}", { query: short })),
+        ? resolve(msg`Searched files for ${{ query: short }}`)
+        : resolve(msg`Searched the web for ${{ query: short }}`),
     note: "",
   };
 }
@@ -613,7 +613,7 @@ function toolPhrase(
   if (title && title.toLowerCase() !== tool.toLowerCase())
     return { title: excerpt(title), note: "" };
   if (/^read$/iu.test(tool)) return { title: resolve(msg("Read a file")), note: "" };
-  if (tool) return { title: resolve(msg("Used {tool}", { tool })), note: "" };
+  if (tool) return { title: resolve(msg`Used ${{ tool }}`), note: "" };
   return { title: resolve(msg("Used a tool")), note: "" };
 }
 
@@ -668,7 +668,7 @@ function commandWords(resolve: MessageResolver, summary: string): string {
   if (/^git\b/u.test(summary)) return resolve(msg("Ran git"));
   if (/^rg\b/u.test(summary)) return resolve(msg("Searched files"));
   const tokens = summary.split(/\s+/u).slice(0, 3).join(" ");
-  return resolve(msg("Ran {command}", { command: tokens }));
+  return resolve(msg`Ran ${{ command: tokens }}`);
 }
 
 function shortenPaths(text: string): string {
@@ -702,9 +702,7 @@ function fileChangePhrase(
   if (names.length === 0) return { title: resolve(msg("Updated a file")), note: "" };
   if (names.length === 1) return { title: `${verb} ${names[0]}`, note: "" };
   return {
-    title: resolve(
-      msg("{verb} {name} and {count} more", { verb, name: names[0], count: names.length - 1 }),
-    ),
+    title: resolve(msg`${{ verb }} ${{ name: names[0] }} and ${{ count: names.length - 1 }} more`),
     note: names.slice(0, 4).join(", "),
   };
 }
