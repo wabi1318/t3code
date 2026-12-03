@@ -113,7 +113,7 @@ export function TrajectoryInspector({
   const attachments = "attachments" in item ? (item.attachments ?? []) : [];
   return (
     <section
-      aria-label={gt("Record inspector")}
+      aria-label={gt`Record inspector`}
       className="my-1 ml-3 min-w-0 space-y-2 border-l px-3 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -128,28 +128,25 @@ export function TrajectoryInspector({
               setRaw(false);
             }}
           >
-            {gt("Tool details")}
+            {gt`Tool details`}
           </Button>
         )}
         <Button variant="ghost" size="micro" aria-pressed={raw} onClick={() => setRaw(!raw)}>
-          {raw ? gt("Summary") : gt("Raw record")}
+          {raw ? gt`Summary` : gt`Raw record`}
         </Button>
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
         <span>{item.status}</span>
         {record.start !== null && (
-          <time>{gt("Start {time}", { time: new Date(record.start).toISOString() })}</time>
+          <time>{gt`Start ${{ time: new Date(record.start).toISOString() }}`}</time>
         )}
         {record.end !== null && (
-          <time>{gt("End {time}", { time: new Date(record.end).toISOString() })}</time>
+          <time>{gt`End ${{ time: new Date(record.end).toISOString() }}`}</time>
         )}
         {record.duration !== null && <span>{record.duration.toLocaleString()} ms</span>}
         {usage && (usage.inputTokens !== undefined || usage.outputTokens !== undefined) && (
           <span>
-            {gt("Step tokens · {input} input / {output} output", {
-              input: usage.inputTokens ?? gt("unknown"),
-              output: usage.outputTokens ?? gt("unknown"),
-            })}
+            {gt`Step tokens · ${{ input: usage.inputTokens ?? gt`unknown` }} input / ${{ output: usage.outputTokens ?? gt`unknown` }} output`}
           </span>
         )}
       </div>
@@ -191,7 +188,7 @@ export function TrajectoryInspector({
               key={resource.index}
               environmentId={threadRef.environmentId}
               resource={resource}
-              alt={gt("Tool output image")}
+              alt={gt`Tool output image`}
               maxHeightRem={16}
               onImageExpand={(preview) =>
                 openExpandedImagePreview(scopedThreadKey(threadRef), preview)
@@ -215,10 +212,7 @@ export function TrajectoryInspector({
           )}
           {item.type === "compaction" && item.beforeTokenCount !== undefined && (
             <p>
-              {gt("Context tokens · {before} → {after}", {
-                before: item.beforeTokenCount,
-                after: item.afterTokenCount ?? gt("unknown"),
-              })}
+              {gt`Context tokens · ${{ before: item.beforeTokenCount }} → ${{ after: item.afterTokenCount ?? gt`unknown` }}`}
             </p>
           )}
           {attachments.map((a, i) => (

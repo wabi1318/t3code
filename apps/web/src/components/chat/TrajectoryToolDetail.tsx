@@ -27,7 +27,7 @@ function ValueTree({ value, label }: { value: unknown; label: string }) {
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer">
-        {label} · {entries.length} {Array.isArray(value) ? gt("items") : gt("fields")}
+        {label} · {entries.length} {Array.isArray(value) ? gt`items` : gt`fields`}
       </summary>
       {open && (
         <div className="ml-2 border-l pl-2">
@@ -67,14 +67,14 @@ export function TrajectoryToolDetail({
     return (
       <div>
         <Button size="micro" variant="ghost" onClick={() => setView("arguments")}>
-          {gt("Input")}
+          {gt`Input`}
         </Button>
         <p>
           {item.outputOmitted
-            ? gt("Output details are unavailable.")
+            ? gt`Output details are unavailable.`
             : item.status === "running"
-              ? gt("Awaiting output…")
-              : gt("No recorded output.")}
+              ? gt`Awaiting output…`
+              : gt`No recorded output.`}
         </p>
       </div>
     );
@@ -88,7 +88,7 @@ export function TrajectoryToolDetail({
             aria-pressed={source}
             onClick={() => setView("source")}
           >
-            {gt("Code")}
+            {gt`Code`}
           </Button>
         )}
         <Button
@@ -97,7 +97,7 @@ export function TrajectoryToolDetail({
           aria-pressed={!result && !source}
           onClick={() => setView("arguments")}
         >
-          {gt("Input")}
+          {gt`Input`}
         </Button>
         <Button
           size="micro"
@@ -105,14 +105,14 @@ export function TrajectoryToolDetail({
           aria-pressed={result}
           onClick={() => setView("result")}
         >
-          {gt("Output")}
+          {gt`Output`}
         </Button>
       </div>
       {result && item.status !== "failed" && <ValueTreeRoot value={item.output} />}
       <MarkdownCodeBlock
         code={text}
         language=""
-        fenceTitle={source ? gt("Code") : result ? gt("Output") : gt("Input")}
+        fenceTitle={source ? gt`Code` : result ? gt`Output` : gt`Input`}
         theme={theme}
         isStreaming={false}
       >
@@ -140,6 +140,6 @@ function ValueTreeRoot({ value }: { value: unknown }) {
   const gt = useGT();
   const parsed = parseRecordedValue(value);
   return parsed !== null && typeof parsed === "object" ? (
-    <ValueTree value={parsed} label={gt("Explore JSON")} />
+    <ValueTree value={parsed} label={gt`Explore JSON`} />
   ) : null;
 }
