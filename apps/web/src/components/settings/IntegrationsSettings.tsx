@@ -1237,7 +1237,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     persistOptimisticClientSettingsUpdate(update);
   const reportProfileSaveFailure = (cause: unknown) => {
     if (isProfileLimitReachedError(cause)) {
-      toastManager.add({ type: "error", title: gt("You’ve reached the profile limit") });
+      toastManager.add({ type: "error", title: gt`You’ve reached the profile limit` });
     } else {
       console.error("Could not save browser profiles", cause);
     }
@@ -1332,7 +1332,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
       }));
     } catch (cause) {
       console.error("Could not save browser profiles", cause);
-      setProfileRemovalError(gt("The profile could not be removed. Try again."));
+      setProfileRemovalError(gt`The profile could not be removed. Try again.`);
       setProfileRemovalInFlight(false);
       return;
     }
