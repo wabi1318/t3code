@@ -92,6 +92,15 @@ describe("desktop preload bundle verifier", () => {
     );
   });
 
+  it("runs a preload that reads its launch arguments while loading", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(`
+        const isAdditionalWindow = process.argv.includes("--additional-window");
+        ${validPreload}
+      `),
+    );
+  });
+
   it("ignores require-like text in strings and comments", () => {
     assert.doesNotThrow(() =>
       verifyPreloadBundle(`

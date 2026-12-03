@@ -89,6 +89,8 @@ const createSandboxModules = (exposedGlobals) => {
 
 const executeBundle = (source, sandboxModules) => {
   const sandboxProcess = {
+    // Electron appends webPreferences.additionalArguments here; the main window gets none of ours.
+    argv: [],
     contextIsolated: true,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- This standalone CI verifier supplies the preload's host platform without loading Effect.
     platform: process.platform,
