@@ -221,16 +221,17 @@ const pendingUiStateChanges: UiStateChange[] = [];
 // The stored state as last read or saved, used when the stored entry cannot be read.
 let lastStoredUiState: UiState = readPersistedState();
 
-/** Replays `changes` over what is stored now and saves the result; null if the write fails. */
+/**
+ * Replays `changes` over what is stored now and saves the result, returned with what was stored
+ * before; null if the write fails.
+ */
 export function persistUiStateChanges(
   changes: ReadonlyArray<UiStateChange>,
   unreadableFallback: UiState,
-): UiState | null {
-  const next = changes.reduce(
-    (state, change) => change(state),
-    readStoredUiState() ?? unreadableFallback,
-  );
-  return persistState(next) ? next : null;
+): { readonly before: UiState; readonly saved: UiState } | null {
+  const before = readStoredUiState() ?? unreadableFallback;
+  const saved = changes.reduce((state, change) => change(state), before);
+  return persistState(saved) ? { before, saved } : null;
 }
 
 const UI_STATE_LOCK = "t3code:ui-state";
@@ -239,10 +240,10 @@ const MAX_UNSAVED_UI_STATE_CHANGES = 200;
 const UI_STATE_KEYS = Object.keys(initialState) as Array<keyof UiState>;
 
 // Only changed slices get new values, so selectors on the others do not re-render.
-function showUiState(next: UiState): void {
+function showUiState(next: UiState, keys: ReadonlyArray<keyof UiState> = UI_STATE_KEYS): void {
   const current = useUiStateStore.getState();
   const changed: Partial<UiState> = {};
-  for (const key of UI_STATE_KEYS) {
+  for (const key of keys) {
     if (!Equal.equals(current[key], next[key])) Object.assign(changed, { [key]: next[key] });
   }
   if (Object.keys(changed).length > 0) useUiStateStore.setState(changed);
@@ -257,25 +258,24 @@ function applyRecordChanges(
   current: unknown,
   before: unknown,
   after: unknown,
-  keep: (current: unknown, after: unknown) => unknown = (_current, value) => value,
+  keep: (current: unknown, after: unknown, before: unknown) => unknown = (_current, value) => value,
 ): unknown {
   if (!isPlainRecord(after) || !isPlainRecord(before) || !isPlainRecord(current)) return after;
   const merged = { ...current };
   for (const entry of new Set([...Object.keys(after), ...Object.keys(before)])) {
     if (Equal.equals(after[entry], before[entry])) continue;
     if (after[entry] === undefined) delete merged[entry];
-    else merged[entry] = keep(current[entry], after[entry]);
+    else merged[entry] = keep(current[entry], after[entry], before[entry]);
   }
   return merged;
 }
 
-// A visit recorded since in another window is newer than a folded one, as in markThreadVisited.
-const keepLaterVisit = (current: unknown, value: unknown) =>
-  typeof current === "string" &&
-  typeof value === "string" &&
-  Date.parse(current) > Date.parse(value)
-    ? current
-    : value;
+const isLater = (time: unknown, than: unknown) =>
+  typeof time === "string" && typeof than === "string" && Date.parse(time) > Date.parse(than);
+// A visit recorded since in another window is newer than a folded one, as in markThreadVisited. A
+// folded move back in time marks the thread unread, which holds over any visit.
+const keepLaterVisit = (current: unknown, value: unknown, before: unknown) =>
+  isLater(current, value) && !isLater(before, value) ? current : value;
 
 /**
  * One change with the net effect of `changes` made on `from`: it sets only the fields, and the
@@ -308,8 +308,8 @@ function savePendingUiStateChanges(): void {
   if (typeof window === "undefined") pendingUiStateChanges.length = 0;
   if (pendingUiStateChanges.length === 0) return;
   const changes = pendingUiStateChanges.splice(0);
-  const saved = persistUiStateChanges(changes, lastStoredUiState);
-  if (saved === null) {
+  const result = persistUiStateChanges(changes, lastStoredUiState);
+  if (result === null) {
     // A failed write keeps the changes and tries again later, folding the oldest into one.
     retryUiStateSave();
     const overflow = changes.length - MAX_UNSAVED_UI_STATE_CHANGES + 1;
@@ -323,8 +323,13 @@ function savePendingUiStateChanges(): void {
     );
     return;
   }
-  lastStoredUiState = saved;
-  showUiState(saved);
+  // What another window stored since, in case this window missed its storage event.
+  const previous = lastStoredUiState;
+  lastStoredUiState = result.saved;
+  showUiState(
+    result.saved,
+    UI_STATE_KEYS.filter((key) => !Equal.equals(result.before[key], previous[key])),
+  );
 }
 
 const UI_STATE_SAVE_RETRY_MS = 5_000;
@@ -592,7 +597,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   // Shows another window's save with this window's unsaved changes replayed on top. It reads what
   // is stored now, since the event can be older, such as one before this window's own save.
   window.addEventListener("storage", (event) => {
-    if (event.key !== PERSISTED_STATE_KEY) return;
+    // Clearing all storage reports no key.
+    if (event.key !== PERSISTED_STATE_KEY && event.key !== null) return;
     const stored = readStoredUiState();
     if (stored === null) return;
     lastStoredUiState = stored;
