@@ -36,5 +36,10 @@ export function subscribeBrowserClientSettingsWrites(onChange: () => void): () =
   };
   const target = window;
   target.addEventListener("storage", handleStorage);
-  return () => target.removeEventListener("storage", handleStorage);
+  // Desktop windows save through the desktop app, so no storage event reports their writes.
+  const unsubscribeDesktop = window.desktopBridge?.onClientSettingsChange?.(onChange);
+  return () => {
+    target.removeEventListener("storage", handleStorage);
+    unsubscribeDesktop?.();
+  };
 }

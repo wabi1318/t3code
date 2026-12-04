@@ -203,7 +203,7 @@ describe("desktop app control server", () => {
         ),
         Layer.provide(
           Layer.succeed(DesktopWindow.DesktopWindow, {
-            activate: Effect.void,
+            activateMain: Effect.void,
           } as unknown as DesktopWindow.DesktopWindow["Service"]),
         ),
         Layer.provide(

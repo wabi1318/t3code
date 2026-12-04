@@ -2,19 +2,19 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   stripDesktopOriginHeaders,
-  type MainWindowRequestHeaderPolicy,
+  type AppWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
 
-const packagedPolicy: MainWindowRequestHeaderPolicy = {
+const packagedPolicy: AppWindowRequestHeaderPolicy = {
   desktopOrigin: "t3code://app",
-  mainWebContentsId: 42,
+  appWebContentsIds: new Set([42, 43]),
   clerkFrontendApiHostname: "clerk.t3.codes",
   isDevelopment: false,
 };
 
-const devPolicy: MainWindowRequestHeaderPolicy = {
+const devPolicy: AppWindowRequestHeaderPolicy = {
   desktopOrigin: "t3code-dev://app",
-  mainWebContentsId: 42,
+  appWebContentsIds: new Set([42, 43]),
   clerkFrontendApiHostname: "clerk.t3.codes",
   devServerOrigin: "http://devbox.internal:5733",
   isDevelopment: true,
@@ -26,7 +26,7 @@ describe("RemoteRequestHeaders", () => {
     "http://127.0.0.1:8080/api/auth/bootstrap",
     "ws://127.0.0.1:8080/ws?ticket=abc",
     "wss://remote.example.com/ws?ticket=abc",
-  ])("strips Origin and Sec-Fetch-* on outbound main-window %s requests", (url) => {
+  ])("strips Origin and Sec-Fetch-* on outbound app-window %s requests", (url) => {
     const headers = stripDesktopOriginHeaders(packagedPolicy, {
       url,
       webContentsId: 42,
@@ -51,7 +51,7 @@ describe("RemoteRequestHeaders", () => {
   it("strips lowercase origin headers and allows null frames (WebSocket upgrades and workers)", () => {
     const headers = stripDesktopOriginHeaders(packagedPolicy, {
       url: "wss://remote.example.com/ws",
-      webContentsId: 42,
+      webContentsId: 43,
       frame: null,
       requestHeaders: {
         origin: "t3code://app",

@@ -62,6 +62,65 @@ describe("ConnectionStorage.makeCatalogStore", () => {
       expect(yield* Effect.flip(store.read)).toBe(failure);
     }),
   );
+
+  it.effect("starts each change from what another window saved since", () =>
+    Effect.gen(function* () {
+      let stored = encodeCatalog(emptyCatalog);
+      const backend = {
+        read: Effect.sync(() => stored),
+        write: (raw: string) =>
+          Effect.sync(() => {
+            stored = raw;
+          }),
+      };
+      const first = yield* ConnectionStorage.makeCatalogStore(backend);
+      const second = yield* ConnectionStorage.makeCatalogStore(backend);
+      yield* first.read;
+      yield* second.read;
+      const disable = (id: string) => (document: ConnectionCatalogDocument) => ({
+        ...document,
+        disabledEnvironmentIds: [...document.disabledEnvironmentIds, EnvironmentId.make(id)],
+      });
+
+      yield* first.update(disable("first"));
+      yield* second.update(disable("second"));
+
+      expect(decodeCatalog(stored).disabledEnvironmentIds).toEqual(["first", "second"]);
+    }),
+  );
+
+  it.effect("fails an update over a newer version's catalog, and rebuilds a damaged one", () =>
+    Effect.gen(function* () {
+      let stored = encodeCatalog({
+        ...emptyCatalog,
+        disabledEnvironmentIds: [EnvironmentId.make("kept")],
+      });
+      const writes: string[] = [];
+      const store = yield* ConnectionStorage.makeCatalogStore({
+        read: Effect.sync(() => stored),
+        write: (raw) =>
+          Effect.sync(() => {
+            writes.push(raw);
+            stored = raw;
+          }),
+      });
+      yield* store.read;
+      const disable = (document: ConnectionCatalogDocument) => ({
+        ...document,
+        disabledEnvironmentIds: [...document.disabledEnvironmentIds, EnvironmentId.make("mine")],
+      });
+
+      // A newer version in another tab saved a catalog this one cannot decode.
+      stored = '{"schemaVersion":99}';
+      expect(yield* Effect.flip(store.update(disable))).toBeInstanceOf(ConnectionTransientError);
+      expect(writes).toEqual([]);
+
+      // A cut-off write is damaged data; the change applies to the copy this tab already read.
+      stored = '{"schemaVersion":1,"targ';
+      yield* store.update(disable);
+      expect(decodeCatalog(stored).disabledEnvironmentIds).toEqual(["kept", "mine"]);
+    }),
+  );
 });
 
 const fixedHandle = (database: IDBDatabase) => ({

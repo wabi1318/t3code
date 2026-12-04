@@ -19,6 +19,7 @@ import {
   mergeEnvironmentSettings,
   persistClientSettingsPatch,
   persistClientSettingsUpdate,
+  persistOptimisticClientSettingsUpdate,
   prepareModelPreferencesPatch,
 } from "./useSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
@@ -95,8 +96,91 @@ describe("client settings hydration", () => {
     const completedSettings = { ...savedSettings, onboardingCompletedAt };
     await expect(persistClientSettingsUpdate(complete)).resolves.toEqual(completedSettings);
     expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith(completedSettings);
-    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
+    // The failed read, the retried read, and the save's read of the latest settings.
+    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(3);
   });
+
+  it("applies an update to what another window saved since, such as its new profile", async () => {
+    const profile = (id: string) => ({ id, name: id, kind: "persistent" as const });
+    persistenceMocks.getClientSettings
+      .mockResolvedValueOnce(savedSettings)
+      .mockResolvedValueOnce({ ...savedSettings, browserProfiles: [profile("other")] });
+    await ensureClientSettingsHydrated();
+
+    await persistClientSettingsUpdate((current) => ({
+      ...current,
+      browserProfiles: [...current.browserProfiles, profile("mine")],
+    }));
+
+    const saved = { ...savedSettings, browserProfiles: [profile("other"), profile("mine")] };
+    expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(getClientSettings()).toEqual(saved);
+  });
+
+  it("keeps a queued change on screen while an earlier one saves", async () => {
+    persistenceMocks.getClientSettings.mockResolvedValueOnce(savedSettings);
+    await ensureClientSettingsHydrated();
+    let finishFirst!: () => void;
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    persistenceMocks.setClientSettings.mockImplementationOnce(() => {
+      markFirstStarted();
+      return new Promise<void>((resolve) => {
+        finishFirst = resolve;
+      });
+    });
+
+    const first = persistClientSettingsPatch({ wordWrap: false });
+    await firstStarted;
+    const second = persistClientSettingsPatch({ timestampFormat: "12-hour" });
+    finishFirst();
+    await first;
+
+    expect(getClientSettings()).toEqual({
+      ...savedSettings,
+      wordWrap: false,
+      timestampFormat: "12-hour",
+    });
+    await second;
+  });
+
+  it("shows an optimistic update at once and undoes it when the save fails", async () => {
+    persistenceMocks.getClientSettings.mockResolvedValueOnce(savedSettings);
+    await ensureClientSettingsHydrated();
+    persistenceMocks.setClientSettings.mockRejectedValueOnce(new Error("disk full"));
+
+    const saving = persistOptimisticClientSettingsUpdate((current) => ({
+      ...current,
+      wordWrap: false,
+    }));
+
+    expect(getClientSettings().wordWrap).toBe(false);
+    await expect(saving).rejects.toThrow("disk full");
+    expect(getClientSettings()).toEqual(savedSettings);
+  });
+
+  it.each([
+    ["saved settings", savedSettings],
+    ["nothing saved yet", null],
+  ] as const)(
+    "keeps what another window saved when this window saves a different setting (%s)",
+    async (_case, hydrated) => {
+      const otherWindowSave = { ...(hydrated ?? DEFAULT_CLIENT_SETTINGS), wordWrap: false };
+      persistenceMocks.getClientSettings
+        .mockResolvedValueOnce(hydrated)
+        .mockResolvedValueOnce(otherWindowSave);
+      await ensureClientSettingsHydrated();
+
+      await persistClientSettingsUpdate(complete);
+
+      expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith({
+        ...otherWindowSave,
+        onboardingCompletedAt,
+      });
+    },
+  );
 
   it("holds patches until a pending read supplies the saved preferences", async () => {
     let finishRead!: (settings: ClientSettings) => void;
@@ -120,7 +204,8 @@ describe("client settings hydration", () => {
     finishRead(savedSettings);
     await hydration;
     await expect(persisted).resolves.toEqual({ ...savedSettings, wordWrap: false });
-    expect(persistenceMocks.getClientSettings).toHaveBeenCalledOnce();
+    // One hydration read, then the save's read of the latest settings.
+    expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
   });
 
   it("preserves patch order across hydration and a blocked completion write", async () => {

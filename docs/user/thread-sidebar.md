@@ -99,6 +99,13 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
+## Open another window
+
+In the desktop app, choose **File → New Window** (`Cmd+Option+Shift+N` on macOS, `Ctrl+Alt+Shift+N` on Windows and Linux) to keep a second thread open side by side.
+
+- The first window keeps the built-in browser and SnapShots. Other windows show browser tabs the way the web app does, and SnapShots attach to the first window's draft.
+- If you close the first window, the next **New Window** takes its place.
+
 ## Side chats
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context and folder while the parent keeps working.

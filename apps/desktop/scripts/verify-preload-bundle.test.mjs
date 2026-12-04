@@ -1,16 +1,23 @@
 import { assert, describe, it } from "vite-plus/test";
 
+import { ADDITIONAL_WINDOW_ARGUMENT } from "../src/ipc/channels.ts";
 import { verifyPreloadBundle } from "./verify-preload-bundle.mjs";
 
 const validPreload = `
   const electron = require("electron");
   const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
+  const isAdditionalWindow = process.argv.includes("${ADDITIONAL_WINDOW_ARGUMENT}");
   electron.contextBridge.exposeInMainWorld("__clerk_internal_electron_passkeys", {});
   electron.contextBridge.exposeInMainWorld("desktopBridge", {
     getClientPlatform: () => process.platform,
     getLocalEnvironmentBootstraps: () => [],
     getPathForFile: () => "",
     pickFolder: (options) => electron.ipcRenderer.invoke(PICK_FOLDER_CHANNEL, options),
+    ...(isAdditionalWindow ? {} : {
+      appActivation: { setReady() {}, complete() {}, onRequest() {} },
+      preview: { createTab() {} },
+      webLinks: { setReady() {}, onOpen() {} },
+    }),
   });
 `;
 
@@ -36,7 +43,7 @@ describe("desktop preload bundle verifier", () => {
             "getClientPlatform: undefined,",
           ),
         ),
-      /missing executable APIs: getClientPlatform/,
+      /missing executable APIs in main windows: getClientPlatform/,
     );
   });
 
@@ -90,6 +97,38 @@ describe("desktop preload bundle verifier", () => {
         window.addEventListener("resize", report);
       `),
     );
+  });
+
+  it("accepts a preload that gives main-only APIs to the main window alone", () => {
+    assert.doesNotThrow(() => verifyPreloadBundle(validPreload));
+  });
+
+  it.each([
+    [
+      "main-only APIs given to additional windows",
+      validPreload.replace("isAdditionalWindow ? {} :", "false ? {} :"),
+      /main-only APIs: appActivation, preview, webLinks/,
+    ],
+    [
+      "main-only APIs missing from the main window",
+      validPreload.replace("isAdditionalWindow ? {} :", "true ? {} :"),
+      /in main windows: appActivation\.setReady, .*preview\.createTab, webLinks\.setReady/,
+    ],
+    [
+      "an empty main-only API",
+      validPreload.replace("{ createTab() {} }", "{}"),
+      /in main windows: preview\.createTab/,
+    ],
+    [
+      "an additional window without shared APIs",
+      validPreload.replace(
+        "pickFolder: (options)",
+        "[isAdditionalWindow ? '' : 'pickFolder']: (options)",
+      ),
+      /in additional windows: pickFolder/,
+    ],
+  ])("rejects %s", (_name, preload, message) => {
+    assert.throws(() => verifyPreloadBundle(preload), message);
   });
 
   it("ignores require-like text in strings and comments", () => {

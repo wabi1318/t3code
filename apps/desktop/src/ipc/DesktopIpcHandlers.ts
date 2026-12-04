@@ -48,6 +48,7 @@ import {
   installRelayTelemetryEnabled,
   getSystemLocale,
   getPreferredSystemLanguages,
+  claimNotification,
   getPrimaryPasteEnabled,
   getWindowFullscreenState,
   openExternal,
@@ -100,9 +101,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* installNotificationBadge();
   yield* PreviewIpc.installPreviewEventForwarding();
 
-  yield* ipc.handle(AppActivationIpc.setReady);
-  yield* ipc.handle(AppActivationIpc.complete);
-  yield* ipc.handle(WebLinksIpc.setReady);
+  // Only main hosts these; the preload also leaves them out of additional windows.
+  yield* ipc.handle({ ...AppActivationIpc.setReady, mainOnly: true });
+  yield* ipc.handle({ ...AppActivationIpc.complete, mainOnly: true });
+  yield* ipc.handle({ ...WebLinksIpc.setReady, mainOnly: true });
 
   yield* ipc.handleSync(takeLegacyLocalStorage);
   yield* ipc.handle(completeLegacyLocalStorage);
@@ -113,6 +115,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(getPreferredSystemLanguages);
   yield* ipc.handleSync(getPrimaryPasteEnabled);
   yield* ipc.handleSync(getWindowFullscreenState);
+  yield* ipc.handle(claimNotification);
   yield* ipc.handleSync(getLocalEnvironmentBootstraps);
   yield* ipc.handleSync(getLocalEnvironmentEnabled);
   yield* ipc.handle(setLocalEnvironmentEnabled);
@@ -191,8 +194,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
     yield* ipc.handle<
       Effect.Error<ReturnType<(typeof PreviewIpc.methods)[number]["handler"]>>,
       Effect.Services<ReturnType<(typeof PreviewIpc.methods)[number]["handler"]>>
-    >(previewMethod);
+    >({ ...previewMethod, mainOnly: true });
   }
-  yield* ipc.handle(PreviewIpc.listBrowserImportSources);
-  yield* ipc.handle(PreviewIpc.importBrowserCookies);
+  yield* ipc.handle({ ...PreviewIpc.listBrowserImportSources, mainOnly: true });
+  yield* ipc.handle({ ...PreviewIpc.importBrowserCookies, mainOnly: true });
 });

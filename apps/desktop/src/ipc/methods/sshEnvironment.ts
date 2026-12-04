@@ -232,11 +232,12 @@ export const resolveSshPasswordPrompt = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL,
   payload: DesktopSshPasswordPromptResolutionInputSchema,
   result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.sshEnvironment.resolvePasswordPrompt")(function* ({
-    requestId,
-    password,
-  }) {
+  handler: Effect.fn("desktop.ipc.sshEnvironment.resolvePasswordPrompt")(function* (
+    { requestId, password },
+    event,
+  ) {
+    if (event === undefined) return;
     const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
-    yield* prompts.resolve({ requestId, password });
+    yield* prompts.resolve({ requestId, password }, event.sender.id);
   }),
 });

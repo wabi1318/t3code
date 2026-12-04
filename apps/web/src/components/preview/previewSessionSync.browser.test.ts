@@ -21,6 +21,8 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("~/env", () => ({ isElectron: true }));
+// Only a window with the native preview bridge hosts desktop previews.
+vi.mock("./previewBridge", () => ({ previewBridge: {} }));
 
 vi.mock("~/state/preview", async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
