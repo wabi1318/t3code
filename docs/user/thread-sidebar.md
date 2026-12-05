@@ -119,3 +119,14 @@ A side chat starts with Full access and the model and reasoning level shown in t
 parent thread's composer, including for its first reply. Change them for an
 individual side chat in its composer. Later changes to the parent do not change
 existing side chats.
+
+## Board
+
+On web and desktop, the board shows every unsettled thread across projects in five columns: **Later** (set aside until you bring it back), **Snoozed**, **Working**, **Needs action** (approvals, questions, failed runs, plans ready to implement, notes you brought back), and **Review** (finished work). Subagents and side chats stay with their parent thread, as in the sidebar, so they have no cards of their own. The board is not available on mobile.
+
+- **Open**: Choose **Board** at the bottom of the sidebar or **Open board** in the command palette.
+- **Filter**: Pick a project, or search by title and branch.
+- **Work from a card**: Click a card to open its thread beside the board, where you can reply, approve, or answer. Depending on its status, a card can settle, snooze, or wake its thread.
+- **Set a thread aside**: Choose **Save for later** on a card to move it to **Later**, out of the way of current work. It is the same as **Snooze → Indefinitely**: the thread keeps working, and comes back on its own only for an approval, a question, an error, or a message you send. **Move back to the board** returns it.
+- **Jot down a thought**: Type in the box at the top of **Later** and press `Enter` to keep an idea without starting any work. It is saved as a thread named after your text, in the project a board chat would use. Open its card when you are ready: your text waits in the thread's composer on the device you wrote it on. In a project whose new threads start in a worktree, choose **New worktree** there before you send; until then the thread is **Supervised** and works in the project's folder.
+- **Board chat**: Opens a message box beside the board; your first message starts a thread in the project you filtered to, or in your default project. In a project whose new threads start in a worktree, it opens a new thread with your text instead, so the worktree is set up as usual.
