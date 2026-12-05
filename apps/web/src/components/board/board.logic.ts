@@ -25,9 +25,9 @@ export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 const WAITING_ON_USER: ReadonlySet<SidebarThreadStatus> = new Set(["approval", "input", "request"]);
 
 /**
- * Follows the sidebar's shelf order: a snooze or a settle decides first, then whether the
- * agent waits on the user, then whether it runs. Settled threads leave the board. A snooze
- * with no wake time is the user's own shelf, so it gets a column apart from the timed ones.
+ * The sidebar's shelf order: a snooze (even one put on after settling, which clears snoozes),
+ * then a settle, then whether the agent waits on the user, then whether it runs. A snooze with
+ * no wake time is the user's own shelf, so it gets a column apart from the timed ones.
  */
 export function resolveBoardColumn(
   thread: EnvironmentThreadShell,

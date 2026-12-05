@@ -80,6 +80,12 @@ describe("resolveBoardColumn", () => {
       column: "later",
     },
     {
+      name: "a thread snoozed after it settled shows as snoozed, as in the sidebar",
+      overrides: { settledOverride: "settled", snoozedUntil: WAKE_AT, snoozedAt: SNOOZED_AT },
+      working: false,
+      column: "snoozed",
+    },
+    {
       name: "a settled thread leaves the board",
       overrides: { settledOverride: "settled" },
       working: false,

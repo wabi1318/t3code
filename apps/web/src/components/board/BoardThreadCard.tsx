@@ -183,7 +183,8 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
     : thread.modelSelection.model;
   const timestamp = thread.latestUserMessageAt ?? thread.updatedAt;
   // The server refuses to settle a thread that still works, which one with a guest request or
-  // one set aside can, or that waits on an approval or a question.
+  // one set aside can, or that waits on an approval or a question. A waiting guest request is
+  // left alone too, as automatic settling does: settling would hide it.
   const status = resolveSidebarThreadStatus(thread);
   const showSettle =
     canOperate &&
@@ -191,7 +192,8 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
     column !== "snoozed" &&
     !isThreadWorking(thread) &&
     status !== "approval" &&
-    status !== "input";
+    status !== "input" &&
+    status !== "request";
   const setAside = column === "later" || column === "snoozed";
   // Offered only if it holds through the whole minute, since the click checks the exact time.
   const minuteEnd = new Date(Date.parse(now) + MINUTE_MS - 1).toISOString();
