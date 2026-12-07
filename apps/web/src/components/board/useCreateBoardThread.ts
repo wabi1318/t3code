@@ -172,9 +172,14 @@ export function useCreateBoardThread() {
     const projectSettings = resolveProjectSettings(serverSettings, project.id, project).settings;
     // The command a composer's send uses: a status query can answer from a cache.
     const localStatus = refreshLocalStatus(
-      { environmentId: project.environmentId, input: { cwd: project.workspaceRoot } },
+      {
+        environmentId: project.environmentId,
+        input: { cwd: project.workspaceRoot, omitResult: false },
+      },
       { signal: AbortSignal.timeout(GIT_STATUS_WAIT_MS) },
-    ).then((status) => (status._tag === "Success" ? status.value : null));
+    ).then((status) =>
+      status._tag === "Success" && !("omitted" in status.value) ? status.value : null,
+    );
     const usesWorktree = await newThreadsUseWorktree(
       project,
       serverSettings,

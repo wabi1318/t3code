@@ -6,6 +6,10 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { canSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
@@ -26,11 +30,7 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { ProjectFavicon } from "../ProjectFavicon";
-import {
-  resolveSidebarThreadStatus,
-  resolveWorkingStartedAt,
-  type SidebarThreadStatus,
-} from "../Sidebar.logic";
+import { resolveWorkingStartedAt } from "../Sidebar.logic";
 import type { SnoozePreset } from "../Sidebar.snooze";
 import { SnoozeMenuButton, type SidebarProviderEntry } from "../sidebar/SidebarThreadRow";
 import { Badge } from "../ui/badge";
@@ -46,7 +46,7 @@ import {
 const MINUTE_MS = 60_000;
 
 // A run that stopped for one of these names that reason instead of a plain failure.
-const SHOWN_BEFORE_FAILURE: ReadonlySet<SidebarThreadStatus> = new Set([
+const SHOWN_BEFORE_FAILURE: ReadonlySet<ThreadListStatus> = new Set([
   "approval",
   "input",
   "request",
@@ -76,7 +76,7 @@ function BoardStatusBadge(props: {
     );
   }
   if (column === "working") {
-    const status = resolveSidebarThreadStatus(thread);
+    const status = resolveThreadListStatus(thread);
     // No updates arrive from a host that is not connected, so a running clock would mislead.
     if (status === "connecting" || status === "reconnecting" || status === "offline") {
       return (
@@ -112,7 +112,7 @@ function BoardStatusBadge(props: {
   }
   if (column === "needs-action") {
     // Same order as the column: what waits on the user, then why the run stopped.
-    const status = resolveSidebarThreadStatus(thread);
+    const status = resolveThreadListStatus(thread);
     const failed = !SHOWN_BEFORE_FAILURE.has(status) && threadRunFailed(thread);
     return (
       <Badge variant={failed ? "error" : "warning"} size="sm">
@@ -185,7 +185,7 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
   // The server refuses to settle a thread that still works, which one with a guest request or
   // one set aside can, or that waits on an approval or a question. A waiting guest request is
   // left alone too, as automatic settling does: settling would hide it.
-  const status = resolveSidebarThreadStatus(thread);
+  const status = resolveThreadListStatus(thread);
   const showSettle =
     canOperate &&
     column !== "working" &&

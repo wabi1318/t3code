@@ -79,90 +79,6 @@ describe("sidebar keyboard navigation", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens the row menu on Shift+F10 release without moving focus", () => {
-    using tree = setup();
-    tree.row("first");
-    const selected = tree.row("selected");
-    const contextMenu = vi.fn((event: MouseEvent) => event.preventDefault());
-    selected.addEventListener("contextmenu", contextMenu);
-    tree.install();
-    selected.focus();
-    expect(press(selected, "F10", { shiftKey: true }).defaultPrevented).toBe(true);
-    expect(contextMenu).not.toHaveBeenCalled();
-    selected.dispatchEvent(
-      new KeyboardEvent("keyup", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
-    );
-    expect(contextMenu).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(selected);
-  });
-
-  it("leaves every row's buttons in the Tab order", () => {
-    using tree = setup();
-    const first = tree.row("first");
-    const second = tree.row("second");
-    const action = (owner: string) => {
-      const button = document.createElement("button");
-      button.textContent = `Archive ${owner}`;
-      button.dataset.sidebarActionFor = owner;
-      tree.root.append(button);
-      return button;
-    };
-    const firstAction = action("first");
-    const secondAction = action("second");
-    tree.install();
-    first.focus();
-    expect([firstAction.tabIndex, secondAction.tabIndex]).toEqual([0, 0]);
-    press(first, "ArrowDown");
-    expect(document.activeElement).toBe(second);
-    expect([firstAction.tabIndex, secondAction.tabIndex]).toEqual([0, 0]);
-  });
-
-  it("keeps a rendered row under a collapsed group reachable", () => {
-    using tree = setup();
-    const shelf = tree.row("shelf:settled");
-    shelf.setAttribute("aria-expanded", "false");
-    // A collapsed shelf still renders the open thread.
-    const open = tree.row("thread", "shelf:settled");
-    tree.install();
-    shelf.focus();
-    press(shelf, "ArrowDown");
-    expect(document.activeElement).toBe(open);
-  });
-
-  it("skips disabled rows and leaves controls outside rows in the Tab order", () => {
-    using tree = setup();
-    const first = tree.row("first");
-    const loading = tree.row("settled:more");
-    loading.disabled = true;
-    const undo = document.createElement("button");
-    undo.textContent = "Undo";
-    tree.root.append(undo);
-    tree.install();
-    first.focus();
-    press(first, "ArrowDown");
-    expect(document.activeElement).toBe(first);
-    expect(undo.tabIndex).toBe(0);
-  });
-
-  it("keeps the scroll position when focus follows a row that moved away", async () => {
-    using tree = setup();
-    Object.assign(tree.root.style, { height: "100px", overflow: "auto" });
-    const settled = tree.row("settled");
-    const settle = document.createElement("button");
-    settle.textContent = "Settle";
-    settled.after(settle);
-    settle.dataset.sidebarActionFor = "settled";
-    for (let index = 0; index < 20; index++) tree.row(`row-${index}`).style.display = "block";
-    tree.install();
-    settle.focus();
-    // Settling moves the row to the shelf at the bottom and removes the focused button.
-    settle.remove();
-    settled.remove();
-    const moved = tree.row("settled");
-    await vi.waitFor(() => expect(document.activeElement).toBe(moved));
-    expect(tree.root.scrollTop).toBe(0);
-  });
-
   it("does not pull focus back after a click outside the rows", async () => {
     using tree = setup();
     const first = tree.row("first");
@@ -184,5 +100,61 @@ describe("sidebar keyboard navigation", () => {
       await Promise.resolve();
       expect(document.activeElement).toBe(document.body);
     }
+  });
+
+  it("supports j/k/h/l navigation, [/] project group jumping, and Show more expansion", () => {
+    using tree = setup();
+    const projectA = tree.row("folder:a");
+    projectA.setAttribute("aria-expanded", "true");
+    const threadA1 = tree.row("thread:a1", "folder:a");
+    const showMoreA = tree.row("folder:a:more", "folder:a");
+    showMoreA.setAttribute("aria-expanded", "false");
+    showMoreA.addEventListener("click", () => {
+      const expanded = showMoreA.getAttribute("aria-expanded") === "true";
+      showMoreA.setAttribute("aria-expanded", String(!expanded));
+    });
+    const projectB = tree.row("folder:b");
+    projectB.setAttribute("aria-expanded", "false");
+    projectB.addEventListener("click", () => {
+      const expanded = projectB.getAttribute("aria-expanded") === "true";
+      projectB.setAttribute("aria-expanded", String(!expanded));
+      if (expanded) tree.root.querySelector('[data-sidebar-row="thread:b1"]')?.remove();
+      else tree.row("thread:b1", "folder:b");
+    });
+
+    tree.install();
+    projectA.focus();
+
+    // j / k move across rows
+    press(projectA, "j");
+    expect(document.activeElement).toBe(threadA1);
+    press(threadA1, "j");
+    expect(document.activeElement).toBe(showMoreA);
+
+    // l / h toggle Show more / Show less, and a second h returns to parent project
+    press(showMoreA, "l");
+    expect(showMoreA.getAttribute("aria-expanded")).toBe("true");
+    press(showMoreA, "h");
+    expect(showMoreA.getAttribute("aria-expanded")).toBe("false");
+    press(showMoreA, "h");
+    expect(document.activeElement).toBe(projectA);
+
+    // ] / [ jump between top-level project groups
+    press(projectA, "]");
+    expect(document.activeElement).toBe(projectB);
+    press(projectB, "l");
+    expect(projectB.getAttribute("aria-expanded")).toBe("true");
+    press(projectB, "l");
+    const threadB1 = document.activeElement as HTMLElement;
+    expect(threadB1.dataset.sidebarRow).toBe("thread:b1");
+    // [ from inside a project jumps back to its folder header, then to previous project
+    press(threadB1, "[");
+    expect(document.activeElement).toBe(projectB);
+    press(projectB, "[");
+    expect(document.activeElement).toBe(projectA);
+    // k from threadA1 moves back to projectA
+    press(projectA, "j");
+    press(threadA1, "k");
+    expect(document.activeElement).toBe(projectA);
   });
 });

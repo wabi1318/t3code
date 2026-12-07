@@ -1,4 +1,5 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type {
   OrchestrationV2ProviderTurn,
   ScopedThreadRef,
@@ -33,6 +34,8 @@ function TrajectoryAttachment({
   attachment: ChatAttachment;
   threadRef: ScopedThreadRef;
 }) {
+  const messages = useMessages();
+  const locale = useFormattingLocale();
   const resource = useAssetUrlState(
     threadRef.environmentId,
     isImageAttachment(attachment)
@@ -42,7 +45,7 @@ function TrajectoryAttachment({
         }
       : null,
   );
-  const label = `${attachment.name} · ${formatAttachmentSize(attachment.sizeBytes)} · ${attachment.mimeType}`;
+  const label = `${attachment.name} · ${formatAttachmentSize(attachment.sizeBytes, messages, locale)} · ${attachment.mimeType}`;
   if (isFileAttachment(attachment))
     return (
       <button

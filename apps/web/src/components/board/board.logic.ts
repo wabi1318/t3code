@@ -4,13 +4,12 @@ import {
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { effectiveSnoozed, isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 
 import { threadHasStarted } from "../../lib/chatThreadActions";
-import {
-  firstValidTimestampMs,
-  resolveSidebarThreadStatus,
-  type SidebarThreadStatus,
-} from "../Sidebar.logic";
 
 /** The longest filter text the board's URL keeps, so the box and the cards agree. */
 export const BOARD_QUERY_MAX_LENGTH = 200;
@@ -22,7 +21,16 @@ export const BOARD_COLUMNS = ["later", "snoozed", "working", "needs-action", "re
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
 // A thread can still read as running while it waits on one of these.
-const WAITING_ON_USER: ReadonlySet<SidebarThreadStatus> = new Set(["approval", "input", "request"]);
+const WAITING_ON_USER: ReadonlySet<ThreadListStatus> = new Set(["approval", "input", "request"]);
+
+function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
 
 /**
  * The sidebar's shelf order: a snooze (even one put on after settling, which clears snoozes),
@@ -39,7 +47,7 @@ export function resolveBoardColumn(
       : "snoozed";
   }
   if (input.configLoaded && thread.settledOverride === "settled") return null;
-  const status = resolveSidebarThreadStatus(thread);
+  const status = resolveThreadListStatus(thread);
   if (WAITING_ON_USER.has(status)) return "needs-action";
   if (input.working) return "working";
   return status === "limited" ||
@@ -51,7 +59,7 @@ export function resolveBoardColumn(
 }
 
 export function threadRunFailed(thread: EnvironmentThreadShell): boolean {
-  return resolveSidebarThreadStatus(thread) === "failed" || thread.latestRun?.status === "failed";
+  return resolveThreadListStatus(thread) === "failed" || thread.latestRun?.status === "failed";
 }
 
 export function threadPlanReady(thread: EnvironmentThreadShell): boolean {

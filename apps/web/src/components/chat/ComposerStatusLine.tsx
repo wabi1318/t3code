@@ -1,6 +1,7 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { Fragment } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { resolveCacheHitPercentage } from "./ComposerStatusLine.logic";
 
@@ -12,14 +13,15 @@ export function ComposerStatusLine(props: {
   contextWindow: ContextWindowSnapshot | null;
   turns: number;
 }) {
+  const locale = useFormattingLocale();
   const { contextWindow } = props;
   const cacheHit = resolveCacheHitPercentage(contextWindow);
   const context =
     contextWindow === null
       ? "ctx n/a"
       : contextWindow.maxTokens != null && contextWindow.usedPercentage !== null
-        ? `ctx ${formatContextWindowTokens(contextWindow.maxTokens)} ${contextWindow.usedPercentage.toFixed(1)}%`
-        : `ctx ${formatContextWindowTokens(contextWindow.usedTokens)} used`;
+        ? `ctx ${formatContextWindowTokens(contextWindow.maxTokens, locale)} ${contextWindow.usedPercentage.toFixed(1)}%`
+        : `ctx ${formatContextWindowTokens(contextWindow.usedTokens, locale)} used`;
   const entries: ReadonlyArray<readonly [key: string, text: string | null]> = [
     ["model", props.model],
     ["harness", props.harness],

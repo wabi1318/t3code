@@ -108,13 +108,23 @@ export function installSidebarTree(root: HTMLElement) {
     const rows = visibleRows();
     const index = rows.indexOf(row);
     if (index < 0) return;
+    const isGroupRow = (candidate: HTMLElement) =>
+      !candidate.dataset.sidebarParent && candidate.hasAttribute("aria-expanded");
     let target: HTMLElement | undefined;
     switch (event.key) {
       case "ArrowDown":
+      case "j":
         target = rows[Math.min(index + 1, rows.length - 1)];
         break;
       case "ArrowUp":
+      case "k":
         target = rows[Math.max(index - 1, 0)];
+        break;
+      case "]":
+        target = rows.slice(index + 1).find(isGroupRow);
+        break;
+      case "[":
+        target = rows.slice(0, index).findLast(isGroupRow);
         break;
       case "Home":
         target = rows[0];
@@ -123,6 +133,7 @@ export function installSidebarTree(root: HTMLElement) {
         target = rows.at(-1);
         break;
       case "ArrowRight":
+      case "l":
         if (row.getAttribute("aria-expanded") === "false") row.click();
         else
           target = rows.find(
@@ -130,6 +141,7 @@ export function installSidebarTree(root: HTMLElement) {
           );
         break;
       case "ArrowLeft":
+      case "h":
         if (row.getAttribute("aria-expanded") === "true") row.click();
         else
           target = rows.find(

@@ -20,6 +20,7 @@ import {
   asLaunchingThread,
   createInboxReturnTracker,
 } from "@t3tools/client-runtime/state/thread-inbox";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
@@ -63,7 +64,7 @@ import { environmentIdsKey } from "../../state/environmentAtomList";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSessionStatesAtom, sessionHasScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { filterSidebarV2VisibleThreads, useSnoozeWakeClock } from "../Sidebar.logic";
+import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import type { SnoozePreset } from "../Sidebar.snooze";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -154,7 +155,9 @@ function partitionBoard(input: {
   const observation = boardInbox.observe(input.threads);
   const now = new Date().toISOString();
   return partitionBoardThreads(
-    filterSidebarV2VisibleThreads(input.threads, null, input.delegatedUnderParent),
+    filterVisibleThreadListThreads(input.threads, {
+      delegatedUnderParent: input.delegatedUnderParent,
+    }),
     {
       now,
       configLoaded: (thread) => input.serverConfigs.has(thread.environmentId),
