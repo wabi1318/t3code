@@ -19,10 +19,6 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { closePreviewSession } from "./closePreviewSession";
 
-vi.mock("~/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/env")>()),
-  isElectron: true,
-}));
 vi.mock("~/state/primaryEnvironment", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/primaryEnvironment")>()),
   primaryEnvironmentIdAtom: Atom.make<EnvironmentId | null>(null),
@@ -54,6 +50,7 @@ const setPrimaryEnvironment = (environmentId: EnvironmentId | null) => {
 };
 
 beforeEach(() => {
+  vi.unstubAllGlobals();
   resetPreviewStateForTests();
   setPrimaryEnvironment(null);
   useClosedViewStore.setState({ entries: [] });
@@ -88,5 +85,30 @@ describe("closePreviewSession", () => {
       { kind: "browser", threadRef, snapshot },
     ]);
     expect(closePreview).toHaveBeenCalledWith({ threadId: "thread-1", tabId: "tab-1" });
+  });
+
+  it("keeps a tab this desktop window renders mounted until the server has closed it", async () => {
+    // Only a desktop window with the preview bridge, the main one, renders tabs itself.
+    vi.stubGlobal("window", { desktopBridge: { preview: {} } });
+    setPrimaryEnvironment(threadRef.environmentId);
+    const desktopSnapshot = { ...snapshot, runtime: "server" as const };
+    applyPreviewServerSnapshot(threadRef, desktopSnapshot);
+    let finishClose: (() => void) | undefined;
+    const closing = closePreviewSession({
+      closePreview: () =>
+        new Promise<ReturnType<typeof AsyncResult.success<void>>>((resolve) => {
+          finishClose = () => resolve(AsyncResult.success(undefined));
+        }),
+      snapshot: desktopSnapshot,
+      tabId: desktopSnapshot.tabId,
+      threadRef,
+    });
+
+    expect(readThreadPreviewState(threadRef).sessions).toEqual({ "tab-1": desktopSnapshot });
+    finishClose?.();
+    await closing;
+    expect(readThreadPreviewState(threadRef).sessions).toEqual({});
+    applyPreviewServerSnapshot(threadRef, desktopSnapshot);
+    expect(readThreadPreviewState(threadRef).sessions).toEqual({});
   });
 });

@@ -102,9 +102,7 @@ const recordTwentyEvents = Effect.gen(function* () {
 const analyticsLayerWith = (
   client: HttpClient.HttpClient,
   policy?: ManagedPolicyDocument,
-  telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
-    T3CODE_TELEMETRY_ENABLED: true,
-  },
+  config: Readonly<Record<string, string | boolean | undefined>> = {},
 ) =>
   AnalyticsService.layer.pipe(
     Layer.provideMerge(
@@ -112,11 +110,16 @@ const analyticsLayerWith = (
     ),
     Layer.provide(
       ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          ...telemetryEnv,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
-        }),
+        ConfigProvider.fromUnknown(
+          Object.fromEntries(
+            Object.entries({
+              T3CODE_TELEMETRY_ENABLED: true,
+              T3CODE_TELEMETRY_KEY: "phc_test_key",
+              T3CODE_TELEMETRY_HOST: "http://localhost",
+              ...config,
+            }).filter((entry): entry is [string, string | boolean] => entry[1] !== undefined),
+          ),
+        ),
       ),
     ),
     Layer.provide(
@@ -143,7 +146,7 @@ const sendFor = (
     AnalyticsService.AnalyticsService | Effect.Services<typeof getTelemetryIdentity>
   > = recordTwentyEvents,
   policy?: ManagedPolicyDocument,
-  telemetryEnv?: Parameters<typeof analyticsLayerWith>[2],
+  config?: Readonly<Record<string, string | boolean | undefined>>,
 ) =>
   Effect.gen(function* () {
     const batches: Array<ReadonlyArray<SentEvent>> = [];
@@ -158,7 +161,7 @@ const sendFor = (
         return yield* respond(request);
       }),
     );
-    const runtimeLayer = analyticsLayerWith(client, policy, telemetryEnv);
+    const runtimeLayer = analyticsLayerWith(client, policy, config);
 
     yield* Effect.gen(function* () {
       yield* record;
@@ -170,30 +173,49 @@ const sendFor = (
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
-  it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
+  it.effect("sends nothing unless telemetry and an ingest endpoint are both configured", () =>
     Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
-      const batches = yield* sendFor(
-        0,
-        respondWithStatus(204),
-        Effect.gen(function* () {
-          const analytics = yield* AnalyticsService.AnalyticsService;
-          yield* analytics.record("test.before-discovery");
-          yield* analytics.flush;
-          env.T3CODE_TELEMETRY_ENABLED = "false";
-          delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
-          yield* analytics.record("test.opted-out");
-          yield* analytics.flush;
-          env.T3CODE_TELEMETRY_ENABLED = "true";
-          yield* analytics.record("test.allowed");
-          yield* analytics.flush;
-        }),
-      ).pipe(Effect.provideService(HostProcess.Environment, env));
-      assert.deepEqual(
-        batches.flat().map((event) => event.event),
-        ["test.allowed"],
-      );
+      const unset = yield* sendFor(0, respondWithStatus(204), recordTwentyEvents, undefined, {
+        T3CODE_TELEMETRY_ENABLED: undefined,
+      });
+      assert.deepEqual(unset, []);
+
+      const noIngest = yield* sendFor(0, respondWithStatus(204), recordTwentyEvents, undefined, {
+        T3CODE_TELEMETRY_KEY: undefined,
+        T3CODE_TELEMETRY_HOST: undefined,
+      });
+      assert.deepEqual(noIngest, []);
     }),
+  );
+
+  it.effect.each([true, false, undefined])(
+    "waits for desktop shell consent with an initial preference of %s",
+    (initialPreference) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+        const batches = yield* sendFor(
+          0,
+          respondWithStatus(204),
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("test.before-discovery");
+            yield* analytics.flush;
+            env.T3CODE_TELEMETRY_ENABLED = "false";
+            delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+            yield* analytics.record("test.opted-out");
+            yield* analytics.flush;
+            env.T3CODE_TELEMETRY_ENABLED = "true";
+            yield* analytics.record("test.allowed");
+            yield* analytics.flush;
+          }),
+          undefined,
+          { T3CODE_TELEMETRY_ENABLED: initialPreference },
+        ).pipe(Effect.provideService(HostProcess.Environment, env));
+        assert.deepEqual(
+          batches.flat().map((event) => event.event),
+          ["test.allowed"],
+        );
+      }),
   );
 
   it.effect("sends nothing while DO_NOT_TRACK is set", () =>

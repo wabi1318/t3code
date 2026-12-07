@@ -284,4 +284,22 @@ describe("root reopen shortcut", () => {
       selectedEnvironmentId: "remote",
     });
   });
+
+  it("forwards address-bar focus, zoom, page find, and panel new and close from a focused desktop page", async () => {
+    setup();
+    await using _shortcut = await renderShortcut();
+    expect(state.setShortcuts).toHaveBeenLastCalledWith(
+      expect.arrayContaining(
+        [
+          "preview.focusUrl",
+          "preview.zoomIn",
+          "preview.zoomOut",
+          "preview.resetZoom",
+          "preview.find",
+          "rightPanel.new",
+          "rightPanel.close",
+        ].map((command) => expect.objectContaining({ command })),
+      ),
+    );
+  });
 });
