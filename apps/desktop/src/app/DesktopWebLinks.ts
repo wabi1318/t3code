@@ -46,7 +46,7 @@ const make = Effect.gen(function* () {
       return;
     }
     for (const url of pending.splice(0)) listening.send(WEB_LINK_OPEN_CHANNEL, url);
-    yield* desktopWindow.activate.pipe(Effect.ignore);
+    yield* desktopWindow.activateMain.pipe(Effect.ignore);
   });
 
   const startListening = Effect.gen(function* () {
@@ -77,8 +77,9 @@ const make = Effect.gen(function* () {
       pending.push(url);
       yield* flush;
       if (!rendererHasListened || Option.isSome(yield* electronWindow.main)) return;
-      // macOS fires `activate` only on reopen, not when a link opens the app.
-      yield* desktopWindow.activate.pipe(Effect.ignore);
+      // macOS fires `activate` only on reopen, not when a link opens the app. Only main listens,
+      // so an open additional window does not stand in for it.
+      yield* desktopWindow.activateMain.pipe(Effect.ignore);
     }),
     setRendererReady: Effect.fn("DesktopWebLinks.setRendererReady")(function (ready) {
       return ready ? startListening : Effect.sync(stopListening);

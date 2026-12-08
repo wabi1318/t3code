@@ -361,7 +361,8 @@ const make = Effect.gen(function* () {
   const requestAccess = Effect.fn("LoopbackTunnel.requestAccess")(function* (
     environmentId: string,
   ) {
-    const window = yield* electronWindow.currentMainOrFirst;
+    // Only main hosts previews; additional windows do not listen for these requests.
+    const window = yield* electronWindow.main;
     if (Option.isNone(window) || window.value.isDestroyed()) return null;
     const requestId = `preview-tunnel-${requestCount++}`;
     const answer = yield* Deferred.make<string | null>();

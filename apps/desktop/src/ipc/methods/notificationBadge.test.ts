@@ -12,6 +12,7 @@ const native = vi.hoisted(() => ({
   createFromDataURL: vi.fn(),
   webContents: { send: vi.fn() },
   listeners: new Map<string, () => void>(),
+  destroyed: new Map<number, () => void>(),
 }));
 vi.mock("electron", () => ({
   app: {
@@ -24,6 +25,15 @@ vi.mock("electron", () => ({
     getAllWindows: () => [native],
   },
   nativeImage: { createFromDataURL: native.createFromDataURL },
+  webContents: {
+    fromId: (id: number) => ({
+      on: vi.fn(),
+      once: (event: string, listener: () => void) => {
+        if (event === "destroyed") native.destroyed.set(id, listener);
+      },
+      removeListener: vi.fn(),
+    }),
+  },
 }));
 
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -40,6 +50,7 @@ beforeEach(() => {
   native.createFromDataURL.mockReturnValue(native.image);
   native.setBadgeCount.mockImplementation(() => true);
   native.listeners.clear();
+  native.destroyed.clear();
 });
 
 it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
@@ -95,5 +106,47 @@ it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
     expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
     expect(native.listeners.size).toBe(0);
     expect(handlers.size).toBe(0);
+  }),
+);
+
+it.effect("shows the sum of the windows' counts and forgets a closed window's", () =>
+  Effect.gen(function* () {
+    const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* installNotificationBadge();
+        const set = (sender: number, count: number) =>
+          Effect.promise(() =>
+            Promise.resolve(
+              handlers.get("desktop:set-notification-badge")!(
+                { sender: { id: sender } },
+                { count, image: null },
+              ),
+            ),
+          );
+        yield* set(1, 2);
+        yield* set(2, 1);
+        expect(native.setBadgeCount).toHaveBeenLastCalledWith(3);
+        yield* set(2, 0);
+        expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
+        native.destroyed.get(1)!();
+        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+      }),
+    ).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provide([
+        ElectronApp.layer,
+        DesktopIpc.layerTest({
+          handle: (channel, handler) => {
+            handlers.set(channel, handler);
+          },
+          removeHandler: (channel) => {
+            handlers.delete(channel);
+          },
+          on: vi.fn(),
+          removeAllListeners: vi.fn(),
+        }),
+      ]),
+    );
   }),
 );

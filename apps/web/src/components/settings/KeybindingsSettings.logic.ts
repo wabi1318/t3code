@@ -540,6 +540,11 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "chat.newLocal": msg("Chat: New Local"),
   "chat.newWithoutProject": msg("Chat: New Without Project"),
   "chat.find": msg("Chat: Find"),
+  "chat.focusMain": msg("Chat: Focus Main"),
+  "chat.focusSide": msg("Chat: Focus Side"),
+  "sideChat.previous": msg("Side Chat: Previous"),
+  "sideChat.next": msg("Side Chat: Next"),
+  "sidebar.searchProjects": msg("Sidebar: Search Projects"),
   "editor.openFavorite": msg("Editor: Open Favorite"),
   "modelPicker.toggle": msg("Model Picker: Toggle"),
   "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
@@ -551,6 +556,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.pin": msg("Thread: Pin"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
+  "thread.delete": msg("Thread: Delete"),
 };
 
 // Whole labels: search titles keep the encoded message, which cannot nest another one.
