@@ -181,7 +181,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
-import { composerRequiresModifier } from "../composer-logic";
+import { composerRequiresModifier, formatAssistantCitationForComposer } from "../composer-logic";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
@@ -228,6 +228,11 @@ import {
 } from "../previewMiniPlayerStore";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
+import {
+  OpenThreadPullRequestDialogHost,
+  triggerOpenThreadPullRequests,
+} from "./pullRequest/OpenThreadPullRequestDialog";
+import { resolveThreadPullRequestsToOpen } from "./pullRequest/threadPullRequestPicker.logic";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
 import {
   ThreadHandoffFollower,
@@ -241,6 +246,8 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
+import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { registerCommands } from "../shortcuts/dispatcher";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
@@ -297,6 +304,7 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
+import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import {
@@ -672,6 +680,15 @@ export default function ChatView(props: ChatViewProps) {
     status: threadStatus,
     hasError: threadSyncError !== null,
   });
+  const syncingPrimaryThread =
+    environmentId === primaryEnvironment?.environmentId &&
+    threadSyncError === null &&
+    (threadSyncPhase === "loading" || threadSyncPhase === "syncing");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep telemetry off the link while this view catches up.
+  useEffect(
+    () => (syncingPrimaryThread ? holdBrowserTraceUploads() : undefined),
+    [syncingPrimaryThread],
+  );
   const threadDetailLoading = threadSyncPhase === "loading";
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
   const delayedThreadSyncPhase = useDelayedStatus(routeThreadKey, threadSyncPhase);
@@ -2689,6 +2706,18 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadReferenceCopyTarget === null) return;
     void copyThreadReference(activeThreadReferenceCopyTarget);
   };
+  const openActiveThreadPullRequestStable = useStableCallback(() => {
+    const pullRequests = resolveThreadPullRequestsToOpen({
+      pullRequests: (activeThreadShell ?? activeThread)?.pullRequests,
+      linkedPullRequest: linkedThreadPullRequest,
+      branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread?.branchPullRequest,
+      gitStatusPr: gitStatusQuery.data?.pr,
+    });
+    triggerOpenThreadPullRequests({
+      threadKey: activeThreadKey,
+      pullRequests,
+    });
+  });
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -3136,6 +3165,10 @@ export default function ChatView(props: ChatViewProps) {
       "thread.copyReference": ({ event }) => {
         if (!event.repeat) copyActiveThreadReference();
       },
+      "pullRequest.open": ({ event }) => {
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false;
+        if (!event.repeat) openActiveThreadPullRequestStable();
+      },
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
           return false;
@@ -3201,6 +3234,36 @@ export default function ChatView(props: ChatViewProps) {
     closeActiveRightPanelSurfaceStable,
   ]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets pullRequest.open work while focus is inside a side chat pane
+  useEffect(() => {
+    if (embedded || activeThreadId === null || backgroundThread) return;
+    return registerCommands(
+      {
+        "pullRequest.open": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) openActiveThreadPullRequestStable();
+        },
+      },
+      {
+        capture: true,
+        keybindings: () => keybindings,
+        when: (event) =>
+          !isCommandPaletteOpen() &&
+          isInSideChatPane(event.target) &&
+          !document.querySelector('[role="dialog"], [role="alertdialog"]'),
+        context: () => getShortcutContextStable(document.activeElement),
+      },
+    );
+  }, [
+    activeThreadId,
+    backgroundThread,
+    embedded,
+    getShortcutContextStable,
+    keybindings,
+    openActiveThreadPullRequestStable,
+  ]);
+
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
@@ -3250,6 +3313,11 @@ export default function ChatView(props: ChatViewProps) {
                 ? gt`Available once the thread's worktree is set up.`
                 : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
+  // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
+  const askInSideChatStable = useStableCallback(
+    (citation: AssistantCitation) =>
+      void sideChat.openDraft(formatAssistantCitationForComposer(citation)),
+  );
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
@@ -3959,6 +4027,9 @@ export default function ChatView(props: ChatViewProps) {
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
+                  {...(sideChat.available && sideChatDisabledReason === null
+                    ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                    : {})}
                   onReplyToResponse={replyToResponseStable}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
@@ -4623,6 +4694,7 @@ export default function ChatView(props: ChatViewProps) {
       />
       {embedded ? null : <LinkPullRequestDialogHost />}
       {embedded || backgroundThread ? null : <ThreadHandoffFollower shell={activeThreadShell} />}
+      {embedded ? null : <OpenThreadPullRequestDialogHost />}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}

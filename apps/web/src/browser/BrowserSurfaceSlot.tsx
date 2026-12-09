@@ -83,13 +83,18 @@ export function BrowserSurfaceSlot(props: {
     // Inline shells animate without resizing the slot, so observe the shell too.
     const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observed.push(panel);
+    if (sheet) observed.push(sheet);
     // Sidebar width changes move the slot without changing its size or column offset.
     observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);
+    panel?.addEventListener("transitionend", update);
+    sheet?.addEventListener("transitionend", update);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {
       stopObserving();
+      panel?.removeEventListener("transitionend", update);
+      sheet?.removeEventListener("transitionend", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
       if (updateRef.current === update) updateRef.current = null;

@@ -126,7 +126,8 @@ it.each([
     editor.blur();
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", {
-        key: "ArrowRight",
+        key: "}",
+        code: "BracketRight",
         ...mod,
         shiftKey: true,
         bubbles: true,
@@ -135,10 +136,12 @@ it.each([
     );
     expect(onActivate).not.toHaveBeenCalled();
     editor.focus();
+    // The old chord now selects words in the panel's text fields.
     editor.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "ArrowRight",
         ...mod,
+        shiftKey: true,
         bubbles: true,
         cancelable: true,
       }),
@@ -147,8 +150,8 @@ it.each([
     editor.dispatchEvent(
       new KeyboardEvent("keydown", {
         shiftKey: true,
-        key: "ArrowRight",
-        code: "ArrowRight",
+        key: "}",
+        code: "BracketRight",
         ...mod,
         bubbles: true,
         cancelable: true,

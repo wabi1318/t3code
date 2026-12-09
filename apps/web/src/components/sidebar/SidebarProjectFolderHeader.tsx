@@ -6,7 +6,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
@@ -51,7 +51,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  /** Picked with mod-click or shift-click; a drag from any picked folder moves them all. */
+  selected: boolean;
+  /** Set while a folder drag shows this folder as the one moved or the place it lands. */
+  reorderState: "dragging" | "target" | null;
   onToggle: (group: SidebarProjectSnapshot) => void;
+  onSelect: (group: SidebarProjectSnapshot, mode: "toggle" | "range") => void;
+  onReorderPointerDown: (group: SidebarProjectSnapshot, event: PointerEvent) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
@@ -82,13 +88,29 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      data-project-folder-key={group.projectKey}
+      className={cn(
+        "group/project-folder relative mt-2 list-none first:mt-0",
+        props.reorderState === "dragging" && "opacity-60",
+      )}
     >
       <button
         type="button"
         data-sidebar-row={rowId}
         aria-expanded={!collapsed}
-        onClick={() => props.onToggle(group)}
+        onClick={(event) => {
+          const modClick = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
+          if (modClick || event.shiftKey) {
+            event.preventDefault();
+            props.onSelect(group, modClick ? "toggle" : "range");
+            return;
+          }
+          props.onToggle(group);
+        }}
+        onPointerDown={(event) => {
+          if (event.button === 0 && event.isPrimary)
+            props.onReorderPointerDown(group, event.nativeEvent);
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(
@@ -97,7 +119,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.selected && "bg-sidebar-row-selected",
+          props.reorderState === "target" &&
+            "bg-sidebar-row-hover ring-1 ring-inset ring-primary/40",
+        )}
       >
         <ChevronRightIcon
           aria-hidden

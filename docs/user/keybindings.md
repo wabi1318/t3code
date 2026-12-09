@@ -10,7 +10,7 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 | Action                      | Default         | Notes                                                                                                                                    |
 | --------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Start / finish dictation    | `mod+shift+d`   | `Esc` discards. See [Voice input](./voice-input.md).                                                                                     |
+| Start / finish dictation    | `mod+alt+d`     | `Esc` discards. See [Voice input](./voice-input.md).                                                                                     |
 | Opposite queue/steer action | `mod+Enter`     | Uses the non-default follow-up behavior while a turn runs.                                                                               |
 | Start thread in background  | `mod+Alt+Enter` | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                       |
 | Send and go to next thread  | `mod+Enter`     | In an idle thread. Add `Shift` if sending needs `mod+Enter`.                                                                             |
@@ -26,12 +26,13 @@ Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat �
 
 In the model picker, use `Left`/`Shift+Tab` to move to the provider list, `Right` to return to search or move into effort levels, and `Up`/`Down`/`Enter` to select.
 
-## Copy pull request and thread references
+## Pull request and thread references
 
+- `mod+shift+o`: Opens the thread's pull request in your browser. With several, pick one from a list.
 - `mod+shift+c`: Copies the open PR's URL (or copies a thread chip link when no PR is open).
 - `mod+shift+k`: Copies the open PR's `#number`.
 
-Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybindings**.
+Remap under **Open in Browser**, **Copy Link or Thread**, and **Copy Number** in **Settings → Keybindings**.
 
 ## Find
 
@@ -86,6 +87,8 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
+- `thread.delete` (`mod+shift+d` or `mod+shift+backspace`): Deletes the current thread after confirmation.
+- `mod+shift+[` / `mod+shift+]`: Switches threads (`thread.previous` / `thread.next`), or right-panel tabs (`sideChat.previous` / `sideChat.next`) while the right panel has focus.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

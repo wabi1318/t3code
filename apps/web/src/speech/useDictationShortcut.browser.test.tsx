@@ -33,11 +33,11 @@ function Probe({
 const press = (repeat = false) =>
   window.dispatchEvent(
     new KeyboardEvent("keydown", {
-      key: "D",
+      key: "d",
       code: "KeyD",
       ctrlKey: !/Mac/i.test(navigator.platform),
       metaKey: /Mac/i.test(navigator.platform),
-      shiftKey: true,
+      altKey: true,
       cancelable: true,
       repeat,
     }),
@@ -102,7 +102,7 @@ it.each([
     using clock = vi.spyOn(performance, "now").mockReturnValue(0);
     press();
     clock.mockReturnValue(heldMs);
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", code: "AltLeft" }));
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", code: "ShiftLeft" }));
     await speech.start.mock.results[0]?.value;
     expect(speech.stop).not.toHaveBeenCalled();
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "Meta", code: "MetaLeft" }));

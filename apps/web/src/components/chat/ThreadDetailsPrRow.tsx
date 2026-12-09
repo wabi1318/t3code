@@ -11,6 +11,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ProjectId, PullRequestRef } from "@t3tools/contracts";
 import {
   ArrowUpRightIcon,
+  ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
   FileDiffIcon,
@@ -24,6 +25,7 @@ import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";
 import { cn } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
 import { useServerConfigs } from "~/state/entities";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useUiStateStore } from "~/uiStateStore";
@@ -44,6 +46,7 @@ import {
   resolveThreadPanelPullRequestAction,
 } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestChecksPopover } from "../pullRequest/PullRequestChecksPopover";
+import { openOnHostLabel } from "../pullRequest/pullRequestLinkContextMenu";
 import {
   pullRequestChecksState,
   PullRequestCheckStatusIcon,
@@ -94,6 +97,7 @@ export function ThreadDetailsPrRow({
   status,
   project,
   label,
+  url,
   onOpen,
   onActed,
   onStopWatching,
@@ -106,6 +110,8 @@ export function ThreadDetailsPrRow({
   status: PrStatusIndicator | null;
   project: EnvironmentProject | null;
   label: string;
+  /** Linked rows know their URL before the detail loads. */
+  url?: string | undefined;
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: () => void;
   onStopWatching?: (() => void) | undefined;
@@ -572,10 +578,32 @@ export function ThreadDetailsPrRow({
   );
 
   const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  const showMetadata = detail !== null && (showChecks || trailingAction !== null || watching);
+  const externalUrl = url ?? detail?.url ?? pr?.url;
+  const externalHost = externalUrl && sourceControlClients.findByChangeRequestUrl(externalUrl);
+  const externalLabel = externalHost ? openOnHostLabel(externalHost, m) : null;
+  const externalControl =
+    externalUrl && externalLabel ? (
+      <SharedTooltipTrigger
+        render={
+          <ThreadDetailsControl
+            type="button"
+            variant="ghost"
+            size="sm"
+            part={showMetadata ? "icon" : "secondary"}
+            aria-label={externalLabel}
+            onClick={() => void readLocalApi()?.shell.openExternal(externalUrl)}
+          />
+        }
+        label={externalLabel}
+      >
+        <ExternalLinkIcon aria-hidden className="size-3.5" />
+      </SharedTooltipTrigger>
+    ) : null;
 
   return (
     <>
-      {detail !== null && (showChecks || trailingAction !== null || watching) ? (
+      {showMetadata ? (
         <div className="pb-1.5">
           {openRow(detail.title, "row", true)}
           <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground">
@@ -591,6 +619,7 @@ export function ThreadDetailsPrRow({
               />
             ) : null}
             {watchControl("icon")}
+            {externalControl}
             <span className="flex-1" />
             {trailingAction ? (
               <SharedTooltipTrigger
@@ -613,11 +642,12 @@ export function ThreadDetailsPrRow({
             ) : null}
           </div>
         </div>
-      ) : watching ? (
+      ) : watching || externalControl !== null ? (
         <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
           {openRow(label, "primary")}
           <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
           {watchControl("secondary")}
+          {externalControl}
         </div>
       ) : (
         openRow(label, "row")

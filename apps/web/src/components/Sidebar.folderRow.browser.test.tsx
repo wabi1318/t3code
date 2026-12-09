@@ -9,7 +9,7 @@ import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   installFakeEnvironment,
@@ -157,4 +157,137 @@ it("navigates projects, threads, folder folding, and Show more purely via keybin
   await expect.element(page.getByRole("button", { name: "Show 1 more" })).toBeVisible();
   await userEvent.keyboard("h");
   await expect.element(renderFolder).toHaveFocus();
+});
+
+it("reorders project folders by dragging their headers, one or a selection at a time", async () => {
+  await page.viewport(1400, 900);
+  const betaProjectId = ProjectId.make("project-beta");
+  const gammaProjectId = ProjectId.make("project-gamma");
+  using _environment = installFakeEnvironment(
+    [
+      threadWithHistory("render-1", 1),
+      { ...threadWithHistory("beta-1", 1), projectId: betaProjectId },
+      { ...threadWithHistory("gamma-1", 1), projectId: gammaProjectId },
+    ],
+    {
+      extraProjects: [
+        { id: betaProjectId, title: "beta" },
+        { id: gammaProjectId, title: "gamma" },
+      ],
+    },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const folderNames = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-project-folder"]')].map(
+      (folder) => folder.textContent?.match(/render|beta|gamma/)?.[0] ?? "",
+    );
+  const folder = (name: string) =>
+    page
+      .getByTestId("sidebar-project-folder")
+      .getByRole("button", { name: new RegExp(`^${name}`) });
+  await expect.element(folder("render")).toBeVisible();
+  await vi.waitFor(() => expect(folderNames()).toHaveLength(3));
+  const [first, second, third] = folderNames() as [string, string, string];
+
+  // The list just filled in, and the shift guard drops presses on rows that moved moments ago.
+  using _clock = vi.spyOn(performance, "now").mockReturnValue(Number.MAX_SAFE_INTEGER);
+  const drag = (name: string, onto: string) => {
+    // Rows still sliding from the last reorder would put the drop point on the wrong folder.
+    for (const animation of document.getAnimations()) animation.finish();
+    const source = folder(name).element();
+    const from = source.getBoundingClientRect();
+    const to = folder(onto).element().getBoundingClientRect();
+    const pointer = (type: string, y: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX: from.x + 40,
+        clientY: y,
+      });
+    source.dispatchEvent(pointer("pointerdown", from.y + 10));
+    document.dispatchEvent(pointer("pointermove", from.y - 10));
+    document.dispatchEvent(pointer("pointermove", to.y + 10));
+    document.dispatchEvent(pointer("pointerup", to.y + 10));
+    source.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  };
+
+  drag(third, first);
+  await vi.waitFor(() => expect(folderNames()).toEqual([third, first, second]));
+  expect(getClientSettings().sidebarProjectSortOrder).toBe("manual");
+  // The release does not also fold the dragged folder.
+  await expect.element(folder(third)).toHaveAttribute("aria-expanded", "true");
+
+  const isMac = /mac/i.test(navigator.platform);
+  for (const name of [first, second]) {
+    folder(name)
+      .element()
+      .dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1, metaKey: isMac, ctrlKey: !isMac }),
+      );
+  }
+  await expect.element(folder(first)).toHaveClass(/bg-sidebar-row-selected/);
+  await expect.element(folder(second)).toHaveClass(/bg-sidebar-row-selected/);
+  drag(second, third);
+  await vi.waitFor(() => expect(folderNames()).toEqual([first, second, third]));
+});
+
+// Runs last: opening a thread route leaves state that later renders in this file pick up.
+it("hides the open thread with its closed folder and still steps threads from it", async () => {
+  await page.viewport(1400, 900);
+  const betaProjectId = ProjectId.make("project-beta");
+  using _environment = installFakeEnvironment(
+    [
+      threadWithHistory("render-1", 1),
+      { ...threadWithHistory("beta-1", 1), projectId: betaProjectId },
+      { ...threadWithHistory("beta-2", 1), projectId: betaProjectId },
+    ],
+    { extraProjects: [{ id: betaProjectId, title: "beta" }] },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: ["/environment-render/render-1"] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  const renderFolder = page
+    .getByTestId("sidebar-project-folder")
+    .getByRole("button", { name: /^render/ });
+  const openRow = page.getByTestId("sidebar-row-folder").filter({ hasText: "render-1" });
+  await expect.element(openRow).toBeVisible();
+  renderFolder.element().focus();
+  pressModAlt("f");
+  await expect.element(renderFolder).toHaveAttribute("aria-expanded", "false");
+  await expect.element(openRow).not.toBeInTheDocument();
+
+  const isMac = /mac/i.test(navigator.platform);
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowUp",
+      code: "ArrowUp",
+      shiftKey: true,
+      metaKey: isMac,
+      ctrlKey: !isMac,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toMatch(/^\/environment-render\/beta-/),
+  );
 });

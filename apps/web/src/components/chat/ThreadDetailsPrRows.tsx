@@ -74,6 +74,7 @@ function ThreadDetailsPrLinkRow({
       status={prStatusIndicator(pr, linked?.sourceControlProvider, m)}
       project={project}
       label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
+      url={link.url}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
       composerTarget={composerTarget}

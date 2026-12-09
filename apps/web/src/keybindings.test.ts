@@ -67,9 +67,21 @@ it("resolves shifted project search and limits shifted panel navigation to panel
     ),
     "sidebar.searchProjects",
   );
-  for (const [key, command] of [
-    ["ArrowLeft", "sideChat.previous"],
-    ["ArrowRight", "sideChat.next"],
+  const openPullRequest = event({ key: "o", metaKey: true, shiftKey: true });
+  assert.equal(
+    resolveShortcutCommand(openPullRequest, DEFAULT_RESOLVED_KEYBINDINGS, options),
+    "pullRequest.open",
+  );
+  assert.equal(
+    resolveShortcutCommand(openPullRequest, DEFAULT_RESOLVED_KEYBINDINGS, {
+      ...options,
+      context: { terminalFocus: true },
+    }),
+    null,
+  );
+  for (const [key, command, threadCommand, terminalCommand, arrowKey] of [
+    ["[", "sideChat.previous", "thread.previous", "terminal.previous", "ArrowLeft"],
+    ["]", "sideChat.next", "thread.next", "terminal.next", "ArrowRight"],
   ] as const) {
     const chord = event({ key, metaKey: true, shiftKey: true });
     assert.equal(
@@ -77,20 +89,28 @@ it("resolves shifted project search and limits shifted panel navigation to panel
         ...options,
         context: { rightPanelOpen: true, rightPanelFocus: false },
       }),
-      null,
+      threadCommand,
+    );
+    assert.equal(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        ...options,
+        context: { rightPanelFocus: true },
+      }),
+      command,
     );
     assert.equal(
       resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
         ...options,
         context: { rightPanelFocus: true, terminalFocus: true },
       }),
-      command,
+      terminalCommand,
     );
     assert.equal(
-      resolveShortcutCommand(event({ key, metaKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
-        ...options,
-        context: { rightPanelFocus: true },
-      }),
+      resolveShortcutCommand(
+        event({ key: arrowKey, metaKey: true, shiftKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { ...options, context: { rightPanelFocus: true } },
+      ),
       null,
     );
   }
@@ -545,6 +565,29 @@ describe("resolveChatShortcutCommand", () => {
 });
 
 describe("resolveShortcutCommand", () => {
+  it("matches bracket shortcuts by the typed bracket on JIS keyboards", () => {
+    // JIS types [ and ] on the keys US calls BracketRight and Backslash.
+    for (const [key, code, shiftKey, context, command] of [
+      ["[", "BracketRight", false, {}, "navigation.back"],
+      ["]", "Backslash", false, {}, "navigation.forward"],
+      ["{", "BracketRight", true, {}, "thread.previous"],
+      ["}", "Backslash", true, {}, "thread.next"],
+      ["{", "BracketRight", true, { rightPanelFocus: true }, "sideChat.previous"],
+      // Japanese input types full-width brackets on the same keys.
+      ["「", "BracketRight", true, {}, "thread.previous"],
+      ["」", "Backslash", true, { rightPanelFocus: true }, "sideChat.next"],
+    ] as const) {
+      assert.strictEqual(
+        resolveShortcutCommand(
+          event({ key, code, metaKey: true, shiftKey }),
+          DEFAULT_RESOLVED_KEYBINDINGS,
+          { platform: "MacIntel", context },
+        ),
+        command,
+      );
+    }
+  });
+
   it("matches punctuation shortcuts by physical key across keyboard layouts", () => {
     const keybindings = compile([
       { shortcut: modShortcut("'", { shiftKey: true }), command: "diff.toggle" },
@@ -642,6 +685,39 @@ describe("isSidebarToggleShortcut", () => {
 });
 
 describe("composer and pull request shortcuts", () => {
+  it("deletes threads and dictates outside the terminal and preserves terminal split", () => {
+    const chord = event({ key: "d", ctrlKey: true, shiftKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux",
+        context: { terminalFocus: false },
+      }),
+      "thread.delete",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux",
+        context: { rightPanelFocus: true },
+      }),
+      null,
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "d", ctrlKey: true, altKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "Linux", context: { terminalFocus: false } },
+      ),
+      "composer.dictation",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux",
+        context: { terminalFocus: true },
+      }),
+      "terminal.splitVertical",
+    );
+  });
+
   it.each(["MacIntel"])(
     "reserves the alternate send chord for the focused composer on %s",
     (platform) => {

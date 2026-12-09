@@ -51,7 +51,15 @@ function isWorkspaceElementVisible(element: HTMLElement): boolean {
     !isWorkspaceElementVisible(root.host)
   )
     return false;
-  return Array.from(element.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0);
+  if (Array.from(element.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0)) {
+    return true;
+  }
+  // An opening panel animates width from 0px while its inner surface content is already laid out.
+  if (element.dataset.workspaceArea === "panel") {
+    const surface = element.querySelector<HTMLElement>("[data-right-panel-surface-content]");
+    if (surface && isWorkspaceElementVisible(surface)) return true;
+  }
+  return false;
 }
 
 function scrollingAncestors(target: HTMLElement) {
@@ -406,7 +414,13 @@ export function createWorkspaceFocusController(doc: Document) {
   let frame = 0;
   let deadline = 0;
   let cancelOnInput = false;
-  const observer = new MutationObserver(() => schedule());
+  const tryFocus = () => {
+    if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
+  };
+  const observer = new MutationObserver(() => {
+    tryFocus();
+    if (pending) schedule();
+  });
   const cancelRequest = () => {
     pending = undefined;
     cancelOnInput = false;
@@ -417,7 +431,7 @@ export function createWorkspaceFocusController(doc: Document) {
   const schedule = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
+      tryFocus();
     });
   };
   const request = (target: WorkspaceFocusTarget) => {
@@ -443,8 +457,22 @@ export function createWorkspaceFocusController(doc: Document) {
     unmarkKeyboardArea();
     onUserInput();
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!cancelOnInput || !pending) return;
+    // A modifier pressed before the next chord (Shift before Shift+S) completes the pending focus.
+    if (
+      event.key === "Shift" ||
+      event.key === "Control" ||
+      event.key === "Alt" ||
+      event.key === "Meta"
+    ) {
+      tryFocus();
+      return;
+    }
+    cancelRequest();
+  };
   doc.addEventListener("pointerdown", onPointerDown, true);
-  doc.addEventListener("keydown", onUserInput, true);
+  doc.addEventListener("keydown", onKeyDown, true);
 
   return {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
@@ -460,7 +488,7 @@ export function createWorkspaceFocusController(doc: Document) {
       doc.removeEventListener("focusin", remember);
       doc.removeEventListener("focusout", recover);
       doc.removeEventListener("pointerdown", onPointerDown, true);
-      doc.removeEventListener("keydown", onUserInput, true);
+      doc.removeEventListener("keydown", onKeyDown, true);
     },
   };
 }

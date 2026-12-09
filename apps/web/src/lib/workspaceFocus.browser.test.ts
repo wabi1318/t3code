@@ -271,4 +271,25 @@ describe("workspace area focus", () => {
     const list = fixture.area("pull-requests", 1);
     await vi.waitFor(() => expect(document.activeElement).toBe(list.button));
   });
+  it("focuses an opening panel launcher even while its outer shell starts at width 0 and Shift is pressed", async () => {
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const mainEditor = document.createElement("div");
+    mainEditor.contentEditable = "true";
+    mainEditor.textContent = "Main";
+    composer.element.append(mainEditor);
+    mainEditor.focus();
+
+    fixture.controller.request({ area: "panel" });
+    await Promise.resolve();
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }),
+    );
+
+    const panel = fixture.append(
+      '<div data-workspace-area="panel" data-workspace-order="4" tabindex="-1" style="width: 0px; height: 240px; overflow: clip;"><div style="width: 320px; height: 240px;"><div data-right-panel-surface-content style="width: 320px; height: 240px;"><div data-workspace-focus-default tabindex="0" style="width: 320px; height: 240px;">Open a surface</div></div></div></div>',
+    );
+    const launcher = panel.querySelector("[data-workspace-focus-default]")!;
+    await vi.waitFor(() => expect(document.activeElement).toBe(launcher));
+  });
 });

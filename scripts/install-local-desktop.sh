@@ -8,10 +8,9 @@ fi
 
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 destination='/Applications/T3 Code (Beta).app'
-backup_root="$HOME/Library/Application Support/T3-local-build-backups"
 lock_dir="$repo_dir/release/.install-local-desktop.lock"
 stage_dir=''
-backup_dir=''
+replaced_app=''
 
 mkdir -p "$repo_dir/release"
 if ! mkdir "$lock_dir" 2>/dev/null; then
@@ -20,10 +19,15 @@ if ! mkdir "$lock_dir" 2>/dev/null; then
 fi
 
 cleanup() {
-  if [[ -n "$backup_dir" && -d "$backup_dir/T3 Code (Beta).app" && ! -e "$destination" ]]; then
-    mv "$backup_dir/T3 Code (Beta).app" "$destination"
+  if [[ -n "$replaced_app" && -d "$replaced_app" && ! -e "$destination" ]]; then
+    mv "$replaced_app" "$destination"
   fi
-  [[ -z "$stage_dir" ]] || rm -rf "$stage_dir"
+  # A failed move to Trash leaves the previous app here; keep it so it can still be recovered.
+  if [[ -n "$replaced_app" && ( -e "$replaced_app" || -L "$replaced_app" ) ]]; then
+    echo "Previous app kept at: $replaced_app" >&2
+  elif [[ -n "$stage_dir" ]]; then
+    rm -rf "$stage_dir"
+  fi
   rmdir "$lock_dir"
 }
 trap cleanup EXIT
@@ -50,18 +54,17 @@ fi
 [[ ! -f "$source_app/Contents/Resources/app-update.yml" ]]
 stage_dir=$(mktemp -d '/Applications/.t3-local-install.XXXXXX')
 ditto "$source_app" "$stage_dir/T3 Code (Beta).app"
-mkdir -p "$backup_root"
-backup_dir=$(mktemp -d "$backup_root/$(date +%Y%m%d-%H%M%S).XXXXXX")
+replaced_app="$stage_dir/T3 Code (Beta).previous.app"
 if [[ -e "$destination" ]]; then
-  mv "$destination" "$backup_dir/T3 Code (Beta).app"
+  mv "$destination" "$replaced_app"
 fi
 mv "$stage_dir/T3 Code (Beta).app" "$destination"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$destination"
-if [[ -e "$backup_dir/T3 Code (Beta).app" || -L "$backup_dir/T3 Code (Beta).app" ]]; then
+if [[ -e "$replaced_app" || -L "$replaced_app" ]]; then
   if [[ -x /usr/bin/trash ]]; then
-    /usr/bin/trash -s "$backup_dir/T3 Code (Beta).app"
+    /usr/bin/trash -s "$replaced_app"
   else
-    /usr/bin/osascript -l JavaScript - "$backup_dir/T3 Code (Beta).app" <<'JXA'
+    /usr/bin/osascript -l JavaScript - "$replaced_app" <<'JXA'
 ObjC.import('Foundation');
 function run(args) {
   const error = Ref();
@@ -73,8 +76,6 @@ function run(args) {
 JXA
   fi
 fi
-rmdir "$backup_dir"
-backup_dir=''
 echo "Installed: $destination"
 echo 'Previous version moved to Trash if present.'
 echo 'Quit and reopen T3 Code to use this build. The running app was not restarted.'

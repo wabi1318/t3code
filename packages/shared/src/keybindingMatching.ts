@@ -82,6 +82,34 @@ export function normalizeEventKey(key: string): string {
   return normalized;
 }
 
+const BRACKET_LAYOUT_KEYS: Readonly<Record<string, "[" | "]">> = {
+  "[": "[",
+  "]": "]",
+  "{": "[",
+  "}": "]",
+  "「": "[",
+  "」": "]",
+  "『": "[",
+  "』": "]",
+};
+
+const MAC_OPTION_BRACKET_KEYS: Readonly<Record<string, "[" | "]">> = {
+  "“": "[",
+  "”": "[",
+  "‘": "]",
+  "’": "]",
+};
+
+// Japanese input and the Mac Option layer type other glyphs on the bracket keys.
+function resolveBracketLayoutKey(
+  event: Pick<ShortcutEventLike, "key"> & Partial<Pick<ShortcutEventLike, "altKey">>,
+): "[" | "]" | null {
+  const layoutKey = normalizeEventKey(event.key);
+  const direct = BRACKET_LAYOUT_KEYS[layoutKey];
+  if (direct !== undefined) return direct;
+  return event.altKey ? (MAC_OPTION_BRACKET_KEYS[layoutKey] ?? null) : null;
+}
+
 export type ShortcutKeyboardLayoutMap = Pick<ReadonlyMap<string, string>, "get">;
 
 export function shortcutKeyFromEvent(
@@ -98,6 +126,8 @@ export function shortcutKeyFromEvent(
   // An unshifted "+" is a dedicated zoom key (German, Spanish, Nordic); Czech types it on Digit1.
   const isZoomPlus = layoutKey === "+" && !event.shiftKey && !event.altKey;
   if (isZoomPlus && !event.code?.startsWith("Digit")) return layoutKey;
+  const bracketKey = resolveBracketLayoutKey(event);
+  if (bracketKey !== null) return bracketKey;
   const physicalKey = event.code ? EVENT_CODE_SHORTCUT_KEYS[event.code] : undefined;
   return physicalKey ?? layoutKey;
 }
@@ -129,6 +159,11 @@ export function resolveEventKeys(
   const layoutKey = normalizeEventKey(event.key);
   const keys = new Set([layoutKey]);
   if (allowDottedIFallback && layoutKey === "i\u0307") keys.add("i");
+  const bracketKey = resolveBracketLayoutKey(event);
+  if (bracketKey !== null) {
+    keys.add(bracketKey);
+    return keys;
+  }
   // Named keys (a Neo/Bone navigation layer's arrows on letter keys) keep their own name.
   const typesCharacter = event.key.length === 1 || event.key === "Dead";
   const letterCode = typesCharacter ? event.code?.match(/^Key([A-Z])$/)?.[1] : undefined;
@@ -183,6 +218,13 @@ export function createKeybindingShortcutMatcher(
             isMac && event.altKey ? keyboardLayoutMap : undefined,
             allowDottedIFallback,
           );
+  // Option types a bracket on a digit key on German and Nordic Macs; the digit still matches.
+  // Other characters on a digit key already resolve to the digit or keep their own letter.
+  const digitKey = event.code?.startsWith("Digit")
+    ? EVENT_CODE_SHORTCUT_KEYS[event.code]
+    : undefined;
+  const typesBracket = keys.has("[") || keys.has("]");
+  if (isMac && event.altKey && typesBracket && digitKey) keys.add(digitKey);
   return {
     keys,
     matches: (shortcut) =>
