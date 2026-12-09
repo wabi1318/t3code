@@ -41,9 +41,10 @@ export type SideChatMessage = Pick<
 type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
 
 /**
- * Starts side chats with the parent composer's model settings and the server's Full access
- * mode. `open` sends a message; `openDraft` leaves a prompt unsent in the side chat's composer.
- * Both resolve false when the side chat did not start, or another one is still starting.
+ * Starts side chats with the parent composer's model settings and the server's Full access mode,
+ * or offers none when `threadRef` is null. `open` sends a message and resolves false if the side chat
+ * did not start or another is starting. `openDraft` leaves a prompt unsent in the composer and returns
+ * false at once when another side chat is starting, so the caller can keep what it would have sent.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -168,6 +169,10 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
-    openDraft: useStableCallback((draft: string) => begin({ draft })),
+    openDraft: useStableCallback((draft: string) => {
+      if (!input.threadRef || pendingRef.current) return false;
+      void begin({ draft });
+      return true;
+    }),
   };
 }
