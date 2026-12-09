@@ -33,19 +33,34 @@ class SnapShotIpcUnauthorizedSenderError extends Schema.TaggedError<SnapShotIpcU
   }
 }
 
+// Any app window may change SnapShot settings; only main receives captures, so none attach twice.
 const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTrustedSender")(
   function* (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) {
-    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(main) ||
-      main.value.webContents.id !== event.sender.id
-    ) {
-      return yield* new SnapShotIpcUnauthorizedSenderError();
-    }
-    return main.value;
+    if (event === undefined) return yield* new SnapShotIpcUnauthorizedSenderError();
+    const window = yield* (yield* ElectronWindow.ElectronWindow).appWindowFor(event.sender.id);
+    if (Option.isNone(window)) return yield* new SnapShotIpcUnauthorizedSenderError();
+    return window.value;
   },
 );
+
+const isMainSnapShotSender = Effect.fn("desktop.ipc.snapShot.isMainSender")(function* (
+  event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
+) {
+  const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+  return (
+    event !== undefined && Option.isSome(main) && main.value.webContents.id === event.sender.id
+  );
+});
+
+const ensureMainSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureMainSender")(function* (
+  event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
+) {
+  const window = yield* ensureTrustedSnapShotSender(event);
+  if (!(yield* isMainSnapShotSender(event))) {
+    return yield* new SnapShotIpcUnauthorizedSenderError();
+  }
+  return window;
+});
 
 function snapShotScreenFrame(
   viewportFrame: DesktopSnapShotAnimationDestination["viewportFrame"],
@@ -169,6 +184,7 @@ export const listPendingSnapShots = DesktopIpc.makeIpcMethod({
   result: Schema.Array(DesktopPendingSnapShot),
   handler: Effect.fn("desktop.ipc.snapShot.listPending")(function* (_, event) {
     yield* ensureTrustedSnapShotSender(event);
+    if (!(yield* isMainSnapShotSender(event))) return [];
     return yield* (yield* DesktopSnapShot.DesktopSnapShot).listPending;
   }),
 });
@@ -178,7 +194,7 @@ export const readSnapShot = DesktopIpc.makeIpcMethod({
   payload: DesktopSnapShotId,
   result: DesktopSnapShotSchema,
   handler: Effect.fn("desktop.ipc.snapShot.read")(function* (id, event) {
-    yield* ensureTrustedSnapShotSender(event);
+    yield* ensureMainSnapShotSender(event);
     return yield* (yield* DesktopSnapShot.DesktopSnapShot).read(id);
   }),
 });
@@ -189,7 +205,7 @@ export const setSnapShotAnimationDestination = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.setAnimationDestination")(
     function* (destination, event) {
-      const window = yield* ensureTrustedSnapShotSender(event);
+      const window = yield* ensureMainSnapShotSender(event);
       if (
         destination.viewportFrame.width <= 0 ||
         destination.viewportFrame.height <= 0 ||
@@ -225,7 +241,7 @@ export const dismissSnapShotAnimation = DesktopIpc.makeIpcMethod({
   payload: DesktopSnapShotId,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.dismissAnimation")(function* (id, event) {
-    yield* ensureTrustedSnapShotSender(event);
+    yield* ensureMainSnapShotSender(event);
     yield* (yield* DesktopSnapShot.DesktopSnapShot).dismissAnimation(id);
   }),
 });
@@ -235,7 +251,7 @@ export const acknowledgeSnapShot = DesktopIpc.makeIpcMethod({
   payload: DesktopSnapShotId,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.acknowledge")(function* (id, event) {
-    yield* ensureTrustedSnapShotSender(event);
+    yield* ensureMainSnapShotSender(event);
     yield* (yield* DesktopSnapShot.DesktopSnapShot).acknowledge(id);
   }),
 });

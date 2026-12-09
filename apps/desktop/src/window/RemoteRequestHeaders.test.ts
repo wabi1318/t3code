@@ -2,19 +2,19 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   stripDesktopOriginHeaders,
-  type MainWindowRequestHeaderPolicy,
+  type AppWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
 
-const packagedPolicy: MainWindowRequestHeaderPolicy = {
+const packagedPolicy: AppWindowRequestHeaderPolicy = {
   desktopOrigin: "t3code://app",
-  mainWebContentsId: 42,
+  appWebContentsIds: new Set([42, 43]),
   clerkFrontendApiHostname: "clerk.t3.codes",
   isDevelopment: false,
 };
 
 describe("RemoteRequestHeaders", () => {
   it.each(["https://remote.example.com/.well-known/t3/environment"])(
-    "strips Origin and Sec-Fetch-* on outbound main-window %s requests",
+    "strips Origin and Sec-Fetch-* on outbound app-window %s requests",
     (url) => {
       const headers = stripDesktopOriginHeaders(packagedPolicy, {
         url,
@@ -41,7 +41,7 @@ describe("RemoteRequestHeaders", () => {
   it("strips lowercase origin headers and allows null frames (WebSocket upgrades and workers)", () => {
     const headers = stripDesktopOriginHeaders(packagedPolicy, {
       url: "wss://remote.example.com/ws",
-      webContentsId: 42,
+      webContentsId: 43,
       frame: null,
       requestHeaders: {
         origin: "t3code://app",

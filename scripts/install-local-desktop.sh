@@ -22,7 +22,12 @@ cleanup() {
   if [[ -n "$replaced_app" && -d "$replaced_app" && ! -e "$destination" ]]; then
     mv "$replaced_app" "$destination"
   fi
-  [[ -z "$stage_dir" ]] || rm -rf "$stage_dir"
+  # A failed move to Trash leaves the previous app here; keep it so it can still be recovered.
+  if [[ -n "$replaced_app" && ( -e "$replaced_app" || -L "$replaced_app" ) ]]; then
+    echo "Previous app kept at: $replaced_app" >&2
+  elif [[ -n "$stage_dir" ]]; then
+    rm -rf "$stage_dir"
+  fi
   rmdir "$lock_dir"
 }
 trap cleanup EXIT
@@ -55,5 +60,22 @@ if [[ -e "$destination" ]]; then
 fi
 mv "$stage_dir/T3 Code (Beta).app" "$destination"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$destination"
+if [[ -e "$replaced_app" || -L "$replaced_app" ]]; then
+  if [[ -x /usr/bin/trash ]]; then
+    /usr/bin/trash -s "$replaced_app"
+  else
+    /usr/bin/osascript -l JavaScript - "$replaced_app" <<'JXA'
+ObjC.import('Foundation');
+function run(args) {
+  const error = Ref();
+  const previousApp = $.NSURL.fileURLWithPath(args[0]);
+  if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(previousApp, null, error)) {
+    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+  }
+}
+JXA
+  fi
+fi
 echo "Installed: $destination"
+echo 'Previous version moved to Trash if present.'
 echo 'Quit and reopen T3 Code to use this build. The running app was not restarted.'

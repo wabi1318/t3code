@@ -46,7 +46,40 @@ export const installNotificationBadge = Effect.fn("desktop.ipc.installNotificati
     const ipc = yield* DesktopIpc.DesktopIpc;
     const app = yield* ElectronApp.ElectronApp;
     const platform = yield* HostProcess.Platform;
+    // Each window counts only the notifications it presented, so the badge shows their sum.
+    const windowBadges = new Map<number, typeof NotificationBadge.Type>();
+    const watchedSenders = new Set<number>();
+    const applyTotal = () => {
+      const badges = [...windowBadges.values()];
+      const count = badges.reduce((total, badge) => total + badge.count, 0);
+      // The overlay image is drawn with its window's own number, so show none rather than a wrong one.
+      const image = badges.find((badge) => badge.count === count)?.image ?? null;
+      applyNotificationBadge(platform, { count, image });
+    };
+    // A reloaded or crashed renderer starts with nothing pending and never sends its old count back.
+    const forgetWhenGone = (senderId: number) => {
+      const contents = Electron.webContents.fromId(senderId);
+      if (contents === undefined || watchedSenders.has(senderId)) return;
+      watchedSenders.add(senderId);
+      const onNavigation = (
+        event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+      ) => {
+        if (event.isMainFrame && !event.isSameDocument) forget();
+      };
+      const forget = () => {
+        contents.removeListener("did-start-navigation", onNavigation);
+        contents.removeListener("render-process-gone", forget);
+        contents.removeListener("destroyed", forget);
+        watchedSenders.delete(senderId);
+        windowBadges.delete(senderId);
+        applyTotal();
+      };
+      contents.on("did-start-navigation", onNavigation);
+      contents.once("render-process-gone", forget);
+      contents.once("destroyed", forget);
+    };
     const clear = () => {
+      windowBadges.clear();
       applyNotificationBadge(platform, { count: 0, image: null });
       for (const window of Electron.BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(SET_NOTIFICATION_BADGE_CHANNEL);
@@ -57,10 +90,20 @@ export const installNotificationBadge = Effect.fn("desktop.ipc.installNotificati
         channel: SET_NOTIFICATION_BADGE_CHANNEL,
         payload: NotificationBadge,
         result: Schema.Void,
-        handler: (badge) =>
+        handler: (badge, event) =>
           Effect.sync(() => {
-            if (badge.count > 0 && Electron.BrowserWindow.getFocusedWindow()) clear();
-            else applyNotificationBadge(platform, badge);
+            if (badge.count > 0 && Electron.BrowserWindow.getFocusedWindow()) {
+              clear();
+              return;
+            }
+            const senderId = event?.sender.id ?? 0;
+            if (badge.count === 0) {
+              windowBadges.delete(senderId);
+            } else {
+              windowBadges.set(senderId, badge);
+              forgetWhenGone(senderId);
+            }
+            applyTotal();
           }),
       }),
     );

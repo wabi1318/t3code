@@ -2,14 +2,19 @@ import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  foldUiStateChanges,
   markThreadUnread,
   markThreadVisited,
   parsePersistedState,
   PERSISTED_STATE_KEY,
   type PersistedUiState,
   persistState,
+  persistUiStateChanges,
   reorderProjects,
+  reorderProjectsOnLatest,
+  setProjectExpanded,
   type UiState,
+  useUiStateStore,
 } from "./uiStateStore";
 
 function makeUiState(overrides: Partial<UiState> = {}): UiState {
@@ -47,6 +52,82 @@ describe("uiStateStore pure functions", () => {
 
     expect(next.threadLastVisitedAtById[threadId]).toBe("2026-02-25T12:29:59.999Z");
     expect(markThreadUnread(next, threadId, null)).toBe(next);
+  });
+
+  it("folds changes into one that leaves other windows' changes alone", () => {
+    const from = makeUiState({
+      threadLastVisitedAtById: { "environment:one": "2026-02-25T12:00:00.000Z" },
+    });
+    const folded = foldUiStateChanges(
+      [
+        (state) => setProjectExpanded(state, "a", false),
+        (state) => markThreadVisited(state, "environment:two", "2026-02-25T12:05:00.000Z"),
+      ],
+      from,
+    );
+    // Since then another window expanded project b and visited thread one again.
+    const latest = makeUiState({
+      projectExpandedById: { b: true },
+      threadLastVisitedAtById: { "environment:one": "2026-02-25T12:10:00.000Z" },
+    });
+
+    expect(folded(latest)).toEqual(
+      makeUiState({
+        projectExpandedById: { a: false, b: true },
+        threadLastVisitedAtById: {
+          "environment:one": "2026-02-25T12:10:00.000Z",
+          "environment:two": "2026-02-25T12:05:00.000Z",
+        },
+      }),
+    );
+  });
+
+  it.each([
+    ["nothing", "2026-02-25T12:00:00.000Z"],
+    ["a later visit", "2026-02-25T12:10:00.000Z"],
+  ])("keeps a folded mark-unread when another window recorded %s", (_name, visitedAt) => {
+    const from = makeUiState({
+      threadLastVisitedAtById: { "environment:one": "2026-02-25T12:00:00.000Z" },
+    });
+    const folded = foldUiStateChanges(
+      [(state) => markThreadUnread(state, "environment:one", "2026-02-25T11:00:00.000Z")],
+      from,
+    );
+
+    expect(
+      folded(makeUiState({ threadLastVisitedAtById: { "environment:one": visitedAt } }))
+        .threadLastVisitedAtById,
+    ).toEqual({ "environment:one": "2026-02-25T10:59:59.999Z" });
+  });
+
+  it("moves a project within the order saved last, keeping another window's move", () => {
+    // Another window moved c to the top after this one showed a, b, c.
+    const latest = makeUiState({ projectOrder: ["c", "a", "b"] });
+
+    expect(reorderProjectsOnLatest(latest, ["a", "b", "c"], ["b"], ["a"]).projectOrder).toEqual([
+      "c",
+      "b",
+      "a",
+    ]);
+  });
+
+  it("drops order keys no shown project uses when moving a project", () => {
+    const migrated = makeUiState({ projectOrder: ["legacy-project-cwd:/old", "a", "b"] });
+
+    expect(reorderProjectsOnLatest(migrated, ["a", "b"], ["b"], ["a"]).projectOrder).toEqual([
+      "b",
+      "a",
+    ]);
+  });
+
+  it("gives the same order when the same drag is saved twice", () => {
+    const once = reorderProjectsOnLatest(makeUiState(), ["a", "b"], ["a"], ["b"]);
+
+    expect(once.projectOrder).toEqual(["b", "a"]);
+    expect(reorderProjectsOnLatest(once, ["a", "b"], ["a"], ["b"]).projectOrder).toEqual([
+      "b",
+      "a",
+    ]);
   });
 
   it("moves grouped project members together", () => {
@@ -158,5 +239,105 @@ describe("uiStateStore persistence", () => {
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
     });
+  });
+
+  it("replays this window's changes over what another window saved since", () => {
+    // Another window reordered projects and visited the thread after its last run completed.
+    persistState(
+      makeUiState({
+        projectOrder: ["b", "a"],
+        threadLastVisitedAtById: { "environment:one": "2026-02-25T12:10:00.000Z" },
+      }),
+    );
+
+    const result = persistUiStateChanges(
+      [
+        (state) => setProjectExpanded(state, "a", false),
+        (state) => markThreadUnread(state, "environment:one", "2026-02-25T12:00:00.000Z"),
+      ],
+      makeUiState(),
+    );
+
+    const expected = makeUiState({
+      projectOrder: ["b", "a"],
+      projectExpandedById: { a: false },
+      threadLastVisitedAtById: { "environment:one": "2026-02-25T11:59:59.999Z" },
+    });
+    expect(result?.saved).toEqual(expected);
+    expect(
+      parsePersistedState(
+        JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
+      ),
+    ).toEqual(expected);
+  });
+
+  it("reports a failed write so the changes stay unsaved", () => {
+    vi.spyOn(localStorageStub, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+
+    expect(
+      persistUiStateChanges([(state) => setProjectExpanded(state, "a", false)], makeUiState()),
+    ).toBeNull();
+  });
+
+  it("retries after failed writes, keeping the first of many unsaved changes", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {});
+    try {
+      const setItem = vi.spyOn(localStorageStub, "setItem").mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+      const changes = ["first", ...Array.from({ length: 250 }, (_, index) => `project-${index}`)];
+      for (const project of changes) useUiStateStore.getState().setProjectExpanded(project, false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(localStorageStub.getItem(PERSISTED_STATE_KEY)).toBeNull();
+
+      // Storage accepts writes again, and another window saves before the retry.
+      setItem.mockRestore();
+      persistState(makeUiState({ projectOrder: ["other"] }));
+      useUiStateStore.setState({ projectExpandedById: {} });
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      const saved = parsePersistedState(
+        JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
+      );
+      expect(saved.projectOrder).toEqual(["other"]);
+      expect(saved.projectExpandedById).toEqual(
+        Object.fromEntries(changes.map((project) => [project, false])),
+      );
+      // Saving shows the other window's change, without putting back what this one showed before.
+      expect(useUiStateStore.getState().projectOrder).toEqual(["other"]);
+      expect(useUiStateStore.getState().projectExpandedById).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows another window's save with this window's unsaved changes on top", async () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { localStorage: localStorageStub });
+    vi.stubGlobal("window", page);
+    vi.stubGlobal("navigator", {});
+    vi.resetModules();
+    try {
+      // The store listens to the page it loads in.
+      const { useUiStateStore: store } = await import("./uiStateStore");
+      store.getState().setProjectExpanded("mine", false);
+      persistState(makeUiState({ projectOrder: ["theirs"] }));
+      page.dispatchEvent(Object.assign(new Event("storage"), { key: PERSISTED_STATE_KEY }));
+
+      expect(store.getState().projectOrder).toEqual(["theirs"]);
+      expect(store.getState().projectExpandedById).toEqual({ mine: false });
+
+      // Clearing all storage reports no key.
+      localStorageStub.clear();
+      page.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+      expect(store.getState().projectOrder).toEqual([]);
+      expect(store.getState().projectExpandedById).toEqual({ mine: false });
+    } finally {
+      vi.useRealTimers();
+      vi.resetModules();
+    }
   });
 });

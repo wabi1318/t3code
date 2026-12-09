@@ -10,6 +10,7 @@ import {
   BROWSER_PROFILE_MAX_COUNT,
   type BrowserLinkTarget,
   type BrowserProfile,
+  type ClientSettings,
   BrowserSearchEngine,
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
   type EnvironmentId,
@@ -102,6 +103,7 @@ import { Switch } from "../ui/switch";
 import {
   getClientSettings,
   persistClientSettingsUpdate,
+  persistOptimisticClientSettingsUpdate,
   useClientSettings,
   useClientSettingsHydrated,
   useUpdatePrimarySettings,
@@ -1175,8 +1177,6 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   const userProfiles = useClientSettings((settings) => settings.browserProfiles);
   const defaultProfileId = useClientSettings((settings) => settings.browserDefaultProfileId);
   const settingsHydrated = useClientSettingsHydrated();
-  // Profile edits pair with profile data on disk, so they save for this device in every scope.
-  const updateSettings = useUpdatePrimarySettings();
   const updateDefaultProfile = useUpdateScopedSettings();
   const { scope } = useSettingsScope();
   // The default profile is a device preference, which a project cannot override.
@@ -1231,30 +1231,48 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   const resolvedDefaultId =
     findBrowserProfile(listedProfiles, defaultProfileId)?.id ?? DEFAULT_BROWSER_PROFILE_ID;
 
+  // Profile edits pair with profile data on disk, so they save for this device in every scope.
+  // Each shows at once and saves on the latest list, so a change another window just made stays.
+  const saveProfileChange = (update: (current: ClientSettings) => ClientSettings) =>
+    persistOptimisticClientSettingsUpdate(update);
+  const reportProfileSaveFailure = (cause: unknown) => {
+    if (isProfileLimitReachedError(cause)) {
+      toastManager.add({ type: "error", title: gt`You’ve reached the profile limit` });
+    } else {
+      console.error("Could not save browser profiles", cause);
+    }
+  };
+
   const createProfile = (baseName: string) => {
-    if (!settingsHydrated || importInFlightRef.current) return undefined;
-    const currentProfiles = getClientSettings().browserProfiles;
-    // Check live settings; repeated clicks before render can bypass the disabled control.
-    if (currentProfiles.length >= BROWSER_PROFILE_MAX_COUNT) return undefined;
-    const resolvedProfiles = resolveBrowserProfiles(currentProfiles);
-    const taken = new Set(resolvedProfiles.map((profile) => profile.name));
-    let name = baseName;
-    for (let index = 2; taken.has(name); index += 1) name = `${baseName} ${index}`;
-    const profile = { id: `profile-${randomUUID()}`, name, kind: "persistent" as const };
-    updateSettings({ browserProfiles: [...currentProfiles, profile] });
-    return profile;
+    if (!settingsHydrated || importInFlightRef.current) return;
+    const id = `profile-${randomUUID()}`;
+    void saveProfileChange((current) => {
+      // Checked against the latest list, so two windows adding at once cannot pass the limit.
+      if (current.browserProfiles.length >= BROWSER_PROFILE_MAX_COUNT) {
+        throw new ProfileLimitReachedError();
+      }
+      const taken = new Set(
+        resolveBrowserProfiles(current.browserProfiles).map((profile) => profile.name),
+      );
+      let name = baseName;
+      for (let index = 2; taken.has(name); index += 1) name = `${baseName} ${index}`;
+      return {
+        ...current,
+        browserProfiles: [...current.browserProfiles, { id, name, kind: "persistent" as const }],
+      };
+    }).catch(reportProfileSaveFailure);
   };
 
   const renameProfile = (id: string, next: string) => {
     if (!settingsHydrated || importInFlightRef.current) return;
     const name = next.trim().slice(0, BROWSER_PROFILE_NAME_MAX_LENGTH);
     if (name === "") return;
-    const currentProfiles = getClientSettings().browserProfiles;
-    updateSettings({
-      browserProfiles: currentProfiles.map((profile) =>
+    void saveProfileChange((current) => ({
+      ...current,
+      browserProfiles: current.browserProfiles.map((profile) =>
         profile.id === id ? { ...profile, name } : profile,
       ),
-    });
+    })).catch(reportProfileSaveFailure);
   };
 
   const clearProfileData = (id: string, name: string) => {
@@ -1304,13 +1322,20 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
       setProfileRemovalInFlight(false);
       return;
     }
-    const currentSettings = getClientSettings();
-    updateSettings({
-      browserProfiles: currentSettings.browserProfiles.filter((profile) => profile.id !== id),
-      ...(currentSettings.browserDefaultProfileId === id
-        ? { browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID }
-        : {}),
-    });
+    try {
+      await saveProfileChange((current) => ({
+        ...current,
+        browserProfiles: current.browserProfiles.filter((profile) => profile.id !== id),
+        ...(current.browserDefaultProfileId === id
+          ? { browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID }
+          : {}),
+      }));
+    } catch (cause) {
+      console.error("Could not save browser profiles", cause);
+      setProfileRemovalError(gt`The profile could not be removed. Try again.`);
+      setProfileRemovalInFlight(false);
+      return;
+    }
     setProfileRemovalInFlight(false);
     setProfilePendingRemoval(null);
   };

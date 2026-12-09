@@ -2019,6 +2019,68 @@ code {
   margin-bottom: 0;
 }
 
+.file-markdown-editor .cm-editor {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+}
+.file-markdown-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.file-markdown-editor .cm-scroller {
+  font-family: inherit;
+  line-height: 1.7;
+  overflow: visible;
+}
+
+.file-markdown-editor .cm-editor[data-markdown-source="true"] .cm-scroller {
+  font-family: var(--font-mono);
+}
+.file-markdown-editor .cm-content {
+  min-height: 12rem;
+  padding: 0;
+  caret-color: var(--foreground);
+}
+.file-markdown-editor .cm-line {
+  padding: 0;
+}
+.file-markdown-editor .cm-cursor {
+  border-left-color: var(--foreground);
+}
+.file-markdown-editor .cm-selectionBackground {
+  background: var(--accent) !important;
+}
+.file-markdown-editor .file-markdown-heading {
+  font-weight: 600;
+  line-height: 1.4;
+  padding-block: 0.3rem;
+}
+.file-markdown-editor .file-markdown-heading-1 {
+  font-size: 1.6rem;
+}
+.file-markdown-editor .file-markdown-heading-2 {
+  font-size: 1.3rem;
+}
+.file-markdown-editor .file-markdown-heading-3 {
+  font-size: 1.1rem;
+}
+.file-markdown-editor .file-markdown-quote {
+  border-left: 2px solid var(--border);
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+}
+.file-markdown-editor .cm-line code {
+  font-family: var(--font-mono);
+  background: var(--muted);
+  border-radius: 0.2rem;
+  padding-inline: 0.15rem;
+}
+.file-markdown-bullet {
+  white-space: pre;
+}
+.file-markdown-block {
+  cursor: text;
+}
+
 .chat-markdown p,
 .chat-markdown ul,
 .chat-markdown ol,
