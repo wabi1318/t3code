@@ -1,7 +1,12 @@
 import type { ThreadStructureTurnItem } from "@t3tools/client-runtime/state/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import { countUserTurns, resolveCacheHitPercentage } from "./ComposerStatusLine.logic";
+import {
+  countUserTurns,
+  formatCacheDuration,
+  nextMinuteChangeMs,
+  resolveCacheHitPercentage,
+} from "./ComposerStatusLine.logic";
 
 const usage = (
   inputTokens: number | null,
@@ -34,5 +39,32 @@ describe("countUserTurns", () => {
         item("user_message", null),
       ]),
     ).toBe(2);
+  });
+});
+
+describe("formatCacheDuration", () => {
+  const MINUTE_MS = 60_000;
+  it.each([
+    ["under a minute", 30_000, "<1m"],
+    ["whole minutes", 42.5 * MINUTE_MS, "42m"],
+    ["hours from an hour", 3 * 60 * MINUTE_MS + 59 * MINUTE_MS, "3h"],
+    ["days from two days", 50 * 60 * MINUTE_MS, "2d"],
+  ] as const)("shows %s", (_, ms, text) => {
+    expect(formatCacheDuration(ms, "en")).toBe(text);
+  });
+});
+
+describe("nextMinuteChangeMs", () => {
+  const MINUTE_MS = 60_000;
+  const anchorMs = Date.parse("2026-12-11T12:01:05.000Z");
+  it.each([
+    ["a countdown in its last minute", anchorMs - 6_000, "until", anchorMs],
+    ["a countdown exactly a minute out", anchorMs - MINUTE_MS, "until", anchorMs - MINUTE_MS + 1],
+    ["a countdown just over a minute out", anchorMs - 65_000, "until", anchorMs - MINUTE_MS + 1],
+    ["a countdown past its deadline", anchorMs + 1_000, "until", null],
+    ["a count up in its first minute", anchorMs + 10_000, "since", anchorMs + MINUTE_MS],
+    ["a count up after 1m40s", anchorMs + 100_000, "since", anchorMs + 2 * MINUTE_MS],
+  ] as const)("finds %s", (_, nowMs, direction, changeMs) => {
+    expect(nextMinuteChangeMs(anchorMs, nowMs, direction)).toBe(changeMs);
   });
 });
