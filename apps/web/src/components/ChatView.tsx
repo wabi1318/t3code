@@ -402,6 +402,7 @@ import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
+  latestPromptCacheReport,
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
   latestProviderTurnTokenUsage,
@@ -700,6 +701,8 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     activeProviderThread,
   );
+  const promptCacheReport =
+    serverProjection === null ? null : latestPromptCacheReport(serverProjection);
   const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const hasDeferredTurnWork = serverVisibleTurnItems.some(
@@ -4223,6 +4226,9 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 contextWindow={activeContextWindow}
+                                promptCacheUsage={promptCacheReport?.usage ?? null}
+                                promptCacheInstanceId={promptCacheReport?.instanceId ?? null}
+                                promptCacheModel={promptCacheReport?.model ?? null}
                                 turns={countUserTurns(serverVisibleTurnItems)}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
