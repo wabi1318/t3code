@@ -2077,11 +2077,55 @@ code {
   border-radius: 0.2rem;
   padding-inline: 0.15rem;
 }
-.file-markdown-bullet {
-  white-space: pre;
+/* 編集画面の行で描く箇条書きは、読み取り専用の表示の字下げにそろえる。 */
+.file-markdown-editor .cm-line.file-markdown-list {
+  padding-inline-start: var(--list-indent);
 }
+.file-markdown-editor .cm-line.file-markdown-list.file-markdown-quote {
+  padding-inline-start: calc(0.75rem + var(--list-indent));
+}
+.file-markdown-editor .cm-line.file-markdown-list-item {
+  padding-block-start: 0.25rem;
+  text-indent: calc(-1 * var(--list-gutter));
+}
+/* 読み取り専用の表示と同じ位置に置く。番号欄が広い一覧で本文が左へ寄るのも同じ。 */
+.file-markdown-editor .file-markdown-list input[type="checkbox"] {
+  margin: 0 0.35em 0.15em 0;
+  vertical-align: middle;
+}
+.file-markdown-list-item .file-markdown-bullet:has(.file-markdown-marker) {
+  display: inline-block;
+  width: var(--list-gutter);
+  text-indent: 0;
+}
+.file-markdown-marker {
+  display: list-item;
+  width: 0;
+  margin-inline-start: 100%;
+  list-style-type: var(--list-marker);
+}
+.file-markdown-list-ordered .file-markdown-marker,
+.file-markdown-block[data-list-ordinal] .chat-markdown > ol > li:first-child {
+  counter-set: list-item var(--list-ordinal);
+}
+/* CodeMirrorの改行と空白をそのまま出す指定を引き継ぐと、描画部品の中に空行が入る。 */
 .file-markdown-block {
   cursor: text;
+  white-space: normal;
+}
+.file-markdown-list-block {
+  padding-block-start: 0.25rem;
+}
+.file-markdown-list-block .chat-markdown > :is(ul, ol) {
+  margin-block: 0;
+}
+/* 1項目だけを描くと番号欄の幅がその項目の桁数で決まるため、一覧全体の幅に合わせる。
+   チェックボックスの位置も同じ幅で決まるので、項目の要素にも同じ値を渡す。 */
+.file-markdown-block[data-list-ordinal] .chat-markdown > ol {
+  padding-inline-start: var(--list-block-gutter);
+}
+.file-markdown-block[data-list-ordinal] .chat-markdown > ol > li {
+  --list-gutter: var(--list-block-gutter);
 }
 
 .chat-markdown p,
