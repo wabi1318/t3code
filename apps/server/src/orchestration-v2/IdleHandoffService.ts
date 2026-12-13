@@ -164,6 +164,8 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (!(yield* canHandOff(current, records.thread))) return;
+        // The skill scan can outlast the cache; a later handoff would re-read everything uncached.
+        if (DateTime.toEpochMillis(yield* DateTime.now) >= window.endMs) return;
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           // One handoff per completed run, even across duplicate events.

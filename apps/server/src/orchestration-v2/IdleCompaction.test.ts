@@ -696,6 +696,13 @@ describe("IdleHandoffService", () => {
     { driver: "claudeAgent", usage: {}, dueMs: 60 * MINUTE_MS, agentOnlySkill: true },
     // The server's own list offers `$handoff`, but the thread's workspace has not been scanned.
     { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, workspaceUnknown: true },
+    // Reading the skills outlasts the cache, so the handoff would re-read everything uncached.
+    {
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: 60 * MINUTE_MS, cacheExpiresInMs: 60 * MINUTE_MS },
+      dueMs: 58 * MINUTE_MS,
+      slowSkillScan: true,
+    },
   ] as const)(
     "sends the handoff once the $driver thread is due (off: $off, no skill: $noSkill)",
     (test) =>
@@ -772,7 +779,10 @@ describe("IdleHandoffService", () => {
           }),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed(providers),
-            refreshWorkspaceSnapshot: () => Effect.succeed(providers),
+            refreshWorkspaceSnapshot: () =>
+              "slowSkillScan" in test
+                ? Effect.as(Effect.sleep(3 * MINUTE_MS), providers)
+                : Effect.succeed(providers),
           }),
         );
         const sent: Array<number> = [];
@@ -784,13 +794,16 @@ describe("IdleHandoffService", () => {
           sent.push(dispatched.length);
           yield* TestClock.adjust(MINUTE_MS);
           sent.push(dispatched.length);
+          yield* TestClock.adjust(5 * MINUTE_MS);
+          sent.push(dispatched.length);
         }).pipe(Effect.provide(dependencies));
         const skipped =
           "off" in test ||
           "noSkill" in test ||
           "agentOnlySkill" in test ||
-          "workspaceUnknown" in test;
-        expect(sent).toEqual(skipped ? [0, 0] : [0, 1]);
+          "workspaceUnknown" in test ||
+          "slowSkillScan" in test;
+        expect(sent).toEqual(skipped ? [0, 0, 0] : [0, 1, 1]);
         if (!skipped) expect(dispatched).toEqual([{ text: IDLE_HANDOFF_TEXT, createdBy: "agent" }]);
       }),
   );
