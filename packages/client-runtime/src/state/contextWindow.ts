@@ -76,6 +76,87 @@ export function latestProviderTurnTokenUsage(
   );
 }
 
+/**
+ * When the latest request's prompt cache expires, on the host's clock. Codex reports no lifetime,
+ * which leaves only when its last request ended.
+ */
+export type PromptCacheLifetime =
+  | { readonly kind: "expires"; readonly expiresAtMs: number }
+  | { readonly kind: "unknown"; readonly lastRequestAtMs: number };
+
+export type PromptCacheUsage = Pick<
+  OrchestrationV2ProviderTurnTokenUsage,
+  "promptCacheExpiresAt" | "updatedAt"
+>;
+
+export function derivePromptCacheLifetime(
+  usage: PromptCacheUsage | null,
+): PromptCacheLifetime | null {
+  if (usage === null) return null;
+  // The lifetime starts when the request starts, which only the reported expiry accounts for.
+  // Counting it from the usage time, when the reply ended, would show the cache warm too long.
+  const expiresAtMs =
+    usage.promptCacheExpiresAt === undefined ? Number.NaN : Date.parse(usage.promptCacheExpiresAt);
+  if (Number.isFinite(expiresAtMs)) return { kind: "expires", expiresAtMs };
+  const lastRequestAtMs = Date.parse(usage.updatedAt);
+  return Number.isFinite(lastRequestAtMs) ? { kind: "unknown", lastRequestAtMs } : null;
+}
+
+/**
+ * The active session's latest cache report and the model of the run whose turn made it. Taking
+ * both from one turn keeps a newer pick, or a run that failed before reporting, from borrowing
+ * another model's cache.
+ */
+export function latestPromptCacheReport(
+  projection: Pick<
+    ThreadStructure,
+    "thread" | "providerThreads" | "providerTurns" | "attempts" | "runs"
+  >,
+): {
+  readonly usage: OrchestrationV2ProviderTurnTokenUsage;
+  readonly instanceId: ModelSelection["instanceId"];
+  readonly model: string;
+} | null {
+  let latestTurn: ThreadStructure["providerTurns"][number] | undefined;
+  let latestUsage: OrchestrationV2ProviderTurnTokenUsage | undefined;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  const nativeSessionId = projection.providerThreads.find(
+    (providerThread) => providerThread.id === projection.thread.activeProviderThreadId,
+  )?.nativeThreadRef?.nativeId;
+  for (const turn of projection.providerTurns) {
+    const usage = turn.tokenUsage;
+    // Without an active session there is no cache to report on, so nothing matches. A row that
+    // moved to a new native session keeps the old session's turns, whose cache is gone.
+    if (
+      turn.providerThreadId !== projection.thread.activeProviderThreadId ||
+      usage === undefined ||
+      (turn.nativeThreadRef !== undefined && turn.nativeThreadRef.nativeId !== nativeSessionId)
+    )
+      continue;
+    const updatedMs = Date.parse(usage.updatedAt);
+    // Ties go to the later entry, since live upserts append.
+    if (Number.isFinite(updatedMs) && updatedMs >= latestMs) {
+      latestTurn = turn;
+      latestUsage = usage;
+      latestMs = updatedMs;
+    }
+  }
+  if (latestTurn === undefined || latestUsage === undefined) return null;
+  const { runAttemptId, nodeId } = latestTurn;
+  const runId = projection.attempts.find((attempt) => attempt.id === runAttemptId)?.runId;
+  const run = projection.runs.find((candidate) =>
+    runId === undefined ? candidate.rootNodeId === nodeId : candidate.id === runId,
+  );
+  if (run === undefined) return null;
+  // The requested model, not the turn's reported one: providers report dated or normalized ids
+  // that no selection slug or alias matches. Only Codex reroutes, and it reports no cache lifetime.
+  return {
+    usage: latestUsage,
+    instanceId: run.modelSelection.instanceId,
+    model: run.modelSelection.model,
+  };
+}
+
 type CompactionItem = Extract<ThreadStructureTurnItem, { readonly type: "compaction" }>;
 
 // A retired provider thread's items say nothing about the active conversation.
