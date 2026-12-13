@@ -540,7 +540,7 @@ describe("idleHandoffWindow", () => {
     expect(idleHandoffWindow(side, NOW_MS, idleOnly)?.runId).toBe(runId);
   });
 
-  it("hands off right after the turn from the token limit, but not after a compaction or before a child's result", () => {
+  it("hands off right after the turn from the token limit, but not after a compaction or a typed $handoff, or before a child's result", () => {
     const atLimit = { handoffIdleThreads: false, handoffAtContextTokens: 300_000 };
     const reason = (data: IdleCompactionRecords) =>
       idleHandoffWindow(data, NOW_MS, atLimit)?.reason ?? null;
@@ -553,6 +553,9 @@ describe("idleHandoffWindow", () => {
     const compacted = records({ usedTokens: 300_000 });
     compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
     expect(reason(compacted)).toBeNull();
+    const typed = records({ usedTokens: 300_000 });
+    typed.messages = [{ ...typed.messages[0]!, text: `${IDLE_HANDOFF_TEXT} to the next session` }];
+    expect(reason(typed)).toBeNull();
     const child = (status: "running" | "completed") =>
       ({ type: "subagent", origin: "app_owned", status }) as OrchestrationV2TurnItem;
     expect(reason({ ...long, turnItems: [child("running")] })).toBeNull();

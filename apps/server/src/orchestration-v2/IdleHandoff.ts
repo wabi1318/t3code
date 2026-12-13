@@ -1,4 +1,5 @@
 import {
+  IDLE_HANDOFF_TEXT,
   isCompactionCommandMessage,
   isIdleHandoffPrompt,
   isListedThreadLineage,
@@ -160,6 +161,8 @@ export function idleHandoffWindow(
     (usage?.usedTokens ?? 0) >= settings.handoffAtContextTokens &&
     // The provider may still report the context from before the compaction.
     !isCompactionCommandMessage(message) &&
+    // Someone who just ran the skill has the note already; a second run would only read it all again.
+    message.text.trim().split(/\s/u)[0] !== IDLE_HANDOFF_TEXT &&
     // This thread is still at work while a delegated child runs, so the child's result comes first.
     !turnItems.some(
       (item) =>
