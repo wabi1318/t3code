@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   CommandId,
+  isIdleHandoffPrompt,
   type OrchestrationV2Command,
   OrchestrationV2ProviderCapabilities,
   type OrchestrationV2GoalCommand,
@@ -128,10 +129,14 @@ export function resolveMessageDispatchIntent(
 ): MessageDispatchMode {
   const mode = resolveDeliveryIntent(projection, requestedMode, deliveryIntent);
   if (mode.type !== "steer_active") return mode;
-  // Compaction and sign-out cannot accept steers; queue follow-ups.
+  // Compaction, sign-out and an idle handoff cannot accept steers; queue follow-ups. A message
+  // steered into a handoff would end up answered in the note and cleared from the next session.
   const target = projection.runs.find((run) => run.id === mode.targetRunId);
   const targetMessage = projection.messages.find((message) => message.id === target?.userMessageId);
-  if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
+  if (
+    targetMessage !== undefined &&
+    (isNativeMaintenanceCommand(targetMessage) || isIdleHandoffPrompt(targetMessage))
+  ) {
     return { type: "queue_after_active" };
   }
   // A provider that can neither steer nor restart its turn takes the message after the turn.

@@ -23289,5 +23289,9 @@
   "1cedab8040a63e8c": "Klicke auf den Text, um den Markdown-Quelltext dieser Datei mit Fußnoten zu bearbeiten.",
   "2c32ea76d24fae44": "Du hast das Profillimit erreicht",
   "d11b8a710e884b24": "Das Profil konnte nicht entfernt werden. Versuch es erneut.",
-  "45bbc136977bac28": "Board"
+  "45bbc136977bac28": "Board",
+  "2df5b258294d7324": "Dieser Thread wurde im Leerlauf übergeben. Der Agent sieht nur die Antwort der Übergabe.",
+  "cce6abd97643121a": "Führt in einem nicht abgeschlossenen Claude- oder Codex-Thread den Skill handoff aus, kurz bevor ein einstündiger Prompt-Cache von Claude abläuft, sonst eine Stunde nach dem letzten Turn (Codex oder der fünfminütige Cache von Claude). Deine nächste Nachricht startet dann eine neue Sitzung, die nur die Antwort der Übergabe sieht. Ersetzt das Komprimieren vor Ablauf des Caches und bewirkt ohne einen Skill namens handoff nichts.",
+  "c067d99d34d9762a": "Inaktive Threads übergeben",
+  "6008c6e7dfdec0e1": "claude codex handoff übergabe leeren neue sitzung inaktiv prompt cache tokens"
 }

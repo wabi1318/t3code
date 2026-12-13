@@ -29,7 +29,9 @@ import {
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
+  idleHandoffRunToClear,
   isCompactionCommandMessage,
+  isIdleHandoffPrompt,
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -101,6 +103,7 @@ import {
   scheduledRunTaskId,
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
+import { idleHandoffNote, latestOwnRun } from "./IdleHandoff.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
@@ -1584,6 +1587,16 @@ function pendingMergeBackTransfersForThread(
   );
 }
 
+/** A fresh session cannot start until a pending fork or merge-back is applied to this one. */
+function contextTransferPending(
+  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "thread">,
+): boolean {
+  return (
+    pendingForkTransferForThread(projection) !== undefined ||
+    pendingMergeBackTransfersForThread(projection).length > 0
+  );
+}
+
 function latestContextTransfer(
   transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
 ): OrchestrationV2ContextTransfer | undefined {
@@ -1726,6 +1739,11 @@ function sessionsReleasedByFreshContext(
 }
 
 const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
+
+// How far back a send first looks for an idle handoff past a schedule's side conversations, and
+// how much each further read widens.
+const IDLE_HANDOFF_LOOKBACK_RUNS = 8;
+const IDLE_HANDOFF_LOOKBACK_GROWTH = 4;
 
 function uniqueSessions(
   sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
@@ -2713,6 +2731,89 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  /**
+   * The idle handoff a prompt starts a fresh session after, carrying its reply. `loaded` decides
+   * when it holds the latest started run and its prompt, and that run is no side conversation;
+   * otherwise the latest runs are read. A compaction or a handoff without a reply clears nothing.
+   */
+  const startsFreshAfterIdleHandoff = Effect.fn("Orchestrator.startsFreshAfterIdleHandoff")(
+    function* (
+      threadId: ThreadId,
+      prompt: Pick<OrchestrationV2ConversationMessage, "text" | "attachments">,
+      loaded?: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+    ) {
+      if (isCompactionCommandMessage({ role: "user", ...prompt })) return undefined;
+      const promptIn =
+        (messages: ReadonlyArray<OrchestrationV2ConversationMessage>) =>
+        (run: Pick<OrchestrationV2Run, "userMessageId">) =>
+          messages.find((message) => message.id === run.userMessageId);
+      const latest = loaded === undefined ? undefined : latestStartedRun(loaded.runs);
+      const latestPrompt = latest === undefined ? undefined : promptIn(loaded!.messages)(latest);
+      const loadedDecides =
+        loaded !== undefined &&
+        (latest === undefined ||
+          (latestPrompt !== undefined &&
+            !(
+              latest.freshContext === true &&
+              latest.freshAfterIdleHandoff === undefined &&
+              latestPrompt.scheduledTaskId !== undefined
+            )));
+      const handoff = loadedDecides
+        ? idleHandoffRunToClear(loaded.runs, promptIn(loaded.messages))
+        : yield* Effect.gen(function* () {
+            // Widen the read past a schedule's side conversations until a run of the thread's
+            // own conversation, or the thread's first run, decides.
+            let limit = IDLE_HANDOFF_LOOKBACK_RUNS;
+            while (true) {
+              const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+                runStatuses: ["preparing", "starting", "running", "waiting"],
+                latestRunLimit: limit,
+              });
+              const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+                messageRunIds: runs.map((run) => run.id),
+                messageRoles: ["user"],
+              });
+              const handoff = idleHandoffRunToClear(runs, promptIn(messages));
+              const onlySkippedRuns = runs.every((run) => {
+                const runPrompt = promptIn(messages)(run);
+                return (
+                  run.status === "queued" ||
+                  cancelledBeforeStart(run) ||
+                  (run.freshContext === true &&
+                    run.freshAfterIdleHandoff === undefined &&
+                    runPrompt?.scheduledTaskId !== undefined)
+                );
+              });
+              if (handoff !== undefined || !onlySkippedRuns || runs.length < limit) return handoff;
+              limit *= IDLE_HANDOFF_LOOKBACK_GROWTH;
+            }
+          }).pipe(
+            // A send that creates its thread has no handoff before it.
+            Effect.catchTags({
+              ProjectionStoreThreadNotFoundError: () => Effect.undefined,
+            }),
+          );
+      if (handoff === undefined) return undefined;
+      const items = yield* projectionStore.getTurnStartHistory(threadId, [handoff.id]);
+      return idleHandoffNote(items, handoff) === null ? undefined : handoff.id;
+    },
+  );
+
+  // A fresh start would end background work still running in the session it releases, so a send
+  // after an idle handoff keeps that session instead; the work reports into it as usual.
+  const idleHandoffSessionBusy = Effect.fn("Orchestrator.idleHandoffSessionBusy")(function* (
+    projection: OrchestrationV2ThreadProjection,
+    message: Pick<OrchestrationV2ConversationMessage, "notification" | "delegatedCompletion">,
+  ) {
+    for (const session of sessionsReleasedByFreshContext(
+      projection,
+      dispatchProviderThread(projection, message, true),
+    )) {
+      if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) return true;
+    }
+    return false;
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2939,12 +3040,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
       const followsCurrent = followsCurrentConversation(queuedMessage);
-      const freshContext = queuedRun.freshContext === true;
-      // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-      const supersededForkTransfer =
-        freshContext && queuedMessage.scheduledTaskId === undefined
-          ? pendingForkTransferForThread(projection)
+      // A message queued behind an idle handoff starts fresh once the handoff completed, unless
+      // its send kept the session.
+      const freshAfterIdleHandoff =
+        queuedRun.freshContext === undefined &&
+        parseGoalCommand(queuedMessage) === null &&
+        !contextTransferPending(projection)
+          ? yield* startsFreshAfterIdleHandoff(threadId, queuedMessage).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestratorDispatchError({
+                    commandId,
+                    commandType: "message.dispatch",
+                    cause,
+                  }),
+              ),
+            )
           : undefined;
+      const freshContext =
+        queuedRun.freshContext === true ||
+        (freshAfterIdleHandoff !== undefined &&
+          !(yield* idleHandoffSessionBusy(projection, queuedMessage).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorDispatchError({
+                  commandId,
+                  commandType: "message.dispatch",
+                  cause,
+                }),
+            ),
+          )));
+      // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
+      const sideConversation =
+        freshContext &&
+        queuedMessage.scheduledTaskId !== undefined &&
+        queuedRun.freshAfterIdleHandoff === undefined &&
+        freshAfterIdleHandoff === undefined;
+      const supersededForkTransfer =
+        freshContext && !sideConversation ? pendingForkTransferForThread(projection) : undefined;
       const activeProviderThread = dispatchProviderThread(projection, queuedMessage, freshContext);
       const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
       // A run queued before a fresh run started is bound to the conversation that run left behind.
@@ -3049,7 +3182,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       // A busy session left behind by a user's fresh run would wake on its background work and
       // take turns outside the new conversation, so it ends; its release reports that work.
-      const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
+      const endsBusySessions = freshContext && !sideConversation;
       const busySessionIds = new Set<ProviderSessionId>();
       for (const session of endsBusySessions ? [] : releasableSessions) {
         if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) {
@@ -3325,6 +3458,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : "automatic-queue";
       const startingRun: OrchestrationV2Run = {
         ...queuedRun,
+        // A message queued behind an idle handoff learns only now that it starts fresh.
+        ...(freshContext ? { freshContext: true } : {}),
+        ...(freshContext && freshAfterIdleHandoff !== undefined ? { freshAfterIdleHandoff } : {}),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -7873,11 +8009,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? [command.dispatchMode.targetRunId]
         : []),
     ].flatMap((runId) => (runId === undefined ? [] : [runId]));
-    // Idle compaction's busy check looks for a delegated result's message under any old run.
+    // The idle compaction and handoff busy check looks for a delegated result's message under any
+    // old run.
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
-      command.idleCompaction === undefined
+      command.idleCompaction === undefined && !isIdleHandoffPrompt(command)
         ? {
             keepRunIds,
             keepMessageId: command.messageId,
@@ -8038,20 +8175,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    // The service checked idleness before this command; a run or a delegated result that landed
-    // since makes the thread busy, and that turn refreshes the cache anyway.
+    // The service checked idleness before this command; a run or a delegated result since makes
+    // the thread busy. A handoff also needs its timed run, still completed, on the checked provider,
+    // with the thread active and no fork or merge-back to apply.
+    const idleHandoffOwnRun = isIdleHandoffPrompt(command)
+      ? latestOwnRun(projection.runs, projection.messages)
+      : undefined;
     if (
-      command.idleCompaction === "beforeCacheExpires" &&
-      projection.runs.some(
-        (run) =>
-          run.status === "queued" ||
-          isActiveRun(run) ||
-          (run.delegatedCompletion?.disposition === "open" &&
-            run.delegatedCompletion.delivery !== null &&
-            !projection.messages.some(
-              (message) => message.id === run.delegatedCompletion?.delivery?.messageId,
-            )),
-      )
+      (isIdleHandoffPrompt(command) &&
+        (idleHandoffOwnRun?.id !== command.idleHandoffOfRunId ||
+          idleHandoffOwnRun?.status !== "completed" ||
+          projection.thread.archivedAt !== null ||
+          projection.thread.deletedAt !== null ||
+          contextTransferPending(projection) ||
+          idleHandoffOwnRun?.providerInstanceId !== projection.thread.providerInstanceId ||
+          projection.thread.settledAt !== null ||
+          projection.thread.settledOverride === "settled" ||
+          (projection.thread.snoozedUntil != null &&
+            DateTime.toEpochMillis(projection.thread.snoozedUntil) >
+              DateTime.toEpochMillis(yield* DateTime.now)))) ||
+      ((command.idleCompaction === "beforeCacheExpires" || isIdleHandoffPrompt(command)) &&
+        projection.runs.some(
+          (run) =>
+            run.status === "queued" ||
+            isActiveRun(run) ||
+            (run.delegatedCompletion?.disposition === "open" &&
+              run.delegatedCompletion.delivery !== null &&
+              !projection.messages.some(
+                (message) => message.id === run.delegatedCompletion?.delivery?.messageId,
+              )),
+        ))
     ) {
       yield* emit(
         events,
@@ -8286,7 +8439,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "start_immediately" };
     }
-    const freshContext = command.freshContext === true;
+    // The prompt after an idle handoff starts a fresh session unless it keeps the conversation.
+    // Goal controls act on the current session.
+    const freshAfterIdleHandoff =
+      command.freshContext === undefined &&
+      goalCommand === null &&
+      !contextTransferPending(projection)
+        ? yield* startsFreshAfterIdleHandoff(command.threadId, command, projection).pipe(
+            mapDispatchError(command),
+          )
+        : undefined;
+    const freshContext =
+      command.freshContext ??
+      (freshAfterIdleHandoff !== undefined &&
+        !(yield* idleHandoffSessionBusy(projection, command).pipe(mapDispatchError(command))));
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
@@ -8496,7 +8662,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         activeTurn !== undefined &&
         providerThread?.providerSessionId != null &&
         (!goalNotice || providerThread.goal?.status === "active") &&
-        (activeMessage === undefined || !isNativeMaintenanceCommand(activeMessage))
+        (activeMessage === undefined ||
+          (!isNativeMaintenanceCommand(activeMessage) && !isIdleHandoffPrompt(activeMessage)))
       ) {
         const session = yield* providerSessions
           .get(providerThread.providerSessionId)
@@ -8760,11 +8927,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const now = yield* DateTime.now;
       const ordinal = nextRunOrdinal(projection);
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
-      const targetProviderThread = freshContext
-        ? undefined
-        : modelSelection.instanceId === queueProviderThread.providerInstanceId
-          ? queueProviderThread
-          : rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0];
+      // Only an explicit fresh send reserves a new row. An idle handoff's fresh start is decided when
+      // the queued run starts, and it creates its row then.
+      const targetProviderThread =
+        command.freshContext === true
+          ? undefined
+          : modelSelection.instanceId === queueProviderThread.providerInstanceId
+            ? queueProviderThread
+            : rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0];
       const queuedAdapter = yield* providerAdapters
         .get(modelSelection.instanceId)
         .pipe(mapDispatchError(command));
@@ -8921,7 +9091,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
-        ...(freshContext ? { freshContext: true } : {}),
+        // A queued run decides an idle handoff's fresh start when it starts, after earlier queued
+        // runs; only the sender's explicit choice is recorded here.
+        ...(command.freshContext === undefined ? {} : { freshContext: command.freshContext }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -9097,7 +9269,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
+    const sideConversation =
+      freshContext && command.scheduledTaskId !== undefined && freshAfterIdleHandoff === undefined;
+    const supersedesForkTransfer = freshContext && !sideConversation;
     const pendingForkTransfer = supersedesForkTransfer
       ? undefined
       : pendingForkTransferForThread(projection);
@@ -9201,7 +9375,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
-        if (freshContext && command.scheduledTaskId !== undefined) continue;
+        if (sideConversation) continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
         if (!freshContext && providerSwitchPlan?.transition.type !== "restart_and_resume") {
           continue;
@@ -9352,7 +9526,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : {}),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
-        ...(freshContext ? { freshContext: true } : {}),
+        // A kept session stays recorded, so a queued start does not clear it after all.
+        ...(freshContext
+          ? { freshContext: true }
+          : command.freshContext === false
+            ? { freshContext: false }
+            : {}),
+        ...(freshContext && freshAfterIdleHandoff !== undefined ? { freshAfterIdleHandoff } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -13177,11 +13357,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const targetMessage = projection.messages.find(
       (message) => message.id === target?.userMessageId,
     );
-    // A compacting turn cannot take steering input, so steering skips the compaction instead.
+    // A compacting or idle-handoff turn cannot take steering input, so steering skips it instead.
     if (
       target !== undefined &&
       targetMessage !== undefined &&
-      isCompactionCommandMessage(targetMessage)
+      (isCompactionCommandMessage(targetMessage) || isIdleHandoffPrompt(targetMessage))
     ) {
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
@@ -13204,7 +13384,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection,
         queuedRunId: queuedRun.id,
         targetRunId: stops ? target.id : undefined,
-        reason: "Skipped compaction to send a queued message",
+        reason: isIdleHandoffPrompt(targetMessage)
+          ? "Skipped the idle handoff to send a queued message"
+          : "Skipped compaction to send a queued message",
         now,
       });
     }

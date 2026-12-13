@@ -36,6 +36,8 @@ export const make = Effect.gen(function* () {
       // Loops after the wait or a retarget: the thread may have moved on.
       while (true) {
         const current = yield* settings.getSettings;
+        // Idle handoff replaces compaction: both would read the cached conversation at the same time.
+        if (current.handoffIdleThreads) return;
         const thread = yield* projections.getThread(threadId);
         const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
           ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"

@@ -28,3 +28,24 @@ export function readFreshSessionArm(threadKey: string): number | undefined {
 export function useFreshSessionArmed(threadKey: string): boolean {
   return useAtomValue(freshSessionArmsAtom)[threadKey] !== undefined;
 }
+
+/**
+ * Threads that keep their conversation after an idle handoff, keyed by thread, valued by that
+ * handoff's run, so a later handoff clears again.
+ */
+const keptIdleHandoffsAtom = Atom.make<Readonly<Record<string, string>>>({}).pipe(Atom.keepAlive);
+
+export function keepSessionAfterIdleHandoff(threadKey: string, handoffRunId: string): void {
+  appAtomRegistry.set(keptIdleHandoffsAtom, {
+    ...appAtomRegistry.get(keptIdleHandoffsAtom),
+    [threadKey]: handoffRunId,
+  });
+}
+
+export function readKeptIdleHandoff(threadKey: string): string | undefined {
+  return appAtomRegistry.get(keptIdleHandoffsAtom)[threadKey];
+}
+
+export function useKeptIdleHandoff(threadKey: string): string | undefined {
+  return useAtomValue(keptIdleHandoffsAtom)[threadKey];
+}

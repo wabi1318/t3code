@@ -60,6 +60,7 @@ import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts"
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
+import { idleHandoffNote, idleHandoffNoteSource } from "./IdleHandoff.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
   handoffTokenCapConfig,
@@ -437,6 +438,30 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+
+    // A session started after an idle handoff carries only the handoff's reply.
+    const readIdleHandoffNote = Effect.fn("ProviderTurnStartService.readIdleHandoffNote")(
+      function* (
+        threadId: ThreadId,
+        projection: Pick<OrchestrationV2ThreadProjection, "runs">,
+        run: OrchestrationV2Run,
+      ) {
+        if (!projection.runs.some((candidate) => candidate.freshAfterIdleHandoff !== undefined))
+          return "";
+        // A schedule's side conversation is told apart by its prompt, which turn start omits.
+        const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+          messageRoles: ["user"],
+          messageRunIds: projection.runs
+            .filter((candidate) => candidate.freshContext === true)
+            .map((candidate) => candidate.id),
+        });
+        const sourceId = idleHandoffNoteSource(projection.runs, messages, run);
+        const source = projection.runs.find((candidate) => candidate.id === sourceId);
+        if (source === undefined) return "";
+        const items = yield* projectionStore.getTurnStartHistory(threadId, [source.id]);
+        return idleHandoffNote(items, source) ?? "";
+      },
+    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1496,6 +1521,7 @@ export const layer: Layer.Layer<
               )).subagents,
             });
       const restartNote = [
+        yield* readIdleHandoffNote(input.threadId, projection, run),
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),

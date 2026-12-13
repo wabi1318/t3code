@@ -1845,6 +1845,34 @@ export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
 }
 
+/** Same scope requirement as `CompactIdleThreadsRow`. */
+export function HandoffIdleThreadsRow() {
+  return useOptionalSettingsScope() === null ? null : <ScopedHandoffIdleThreadsRow />;
+}
+
+function ScopedHandoffIdleThreadsRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("handoff-idle-threads")}
+      description={gt`Runs the handoff skill on an unsettled Claude or Codex thread just before an hour-long Claude prompt cache expires, or an hour after the last turn otherwise (Codex, or Claude's five-minute cache). Your next message then starts a fresh session that sees only the handoff's reply. Replaces compacting before the cache expires, and does nothing without a skill named handoff.`}
+      settingKeys={["handoffIdleThreads"]}
+      control={
+        <ScopedSwitch
+          settingKeys={["handoffIdleThreads"]}
+          checked={settings.handoffIdleThreads}
+          onCheckedChange={(checked) => updateSettings({ handoffIdleThreads: Boolean(checked) })}
+          aria-label={gt`Hand off idle threads`}
+        />
+      }
+    />
+  );
+}
+
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode, string | Msg> = {
   onReturn: msg("When you return"),
   beforeCacheExpires: msg("Before the cache expires (beta)"),

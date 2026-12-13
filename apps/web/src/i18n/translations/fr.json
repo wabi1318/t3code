@@ -23339,5 +23339,9 @@
   "1cedab8040a63e8c": "Cliquez sur le texte pour modifier la source Markdown de ce fichier contenant des notes de bas de page.",
   "2c32ea76d24fae44": "Vous avez atteint la limite de profils",
   "d11b8a710e884b24": "Impossible de supprimer le profil. Réessayez.",
-  "45bbc136977bac28": "Tableau"
+  "45bbc136977bac28": "Tableau",
+  "2df5b258294d7324": "Ce fil a été transmis pendant son inactivité. L’agent ne verra que la réponse de la passation.",
+  "cce6abd97643121a": "Exécute le skill handoff dans un fil Claude ou Codex non clôturé juste avant l’expiration d’un cache de prompt Claude d’une heure, ou une heure après le dernier tour dans les autres cas (Codex, ou le cache de cinq minutes de Claude). Votre prochain message démarre alors une nouvelle session qui ne voit que la réponse de la passation. Remplace le compactage avant l’expiration du cache et ne fait rien sans un skill nommé handoff.",
+  "c067d99d34d9762a": "Transmettre les fils inactifs",
+  "6008c6e7dfdec0e1": "claude codex handoff passation effacer nouvelle session inactif cache prompt jetons"
 }

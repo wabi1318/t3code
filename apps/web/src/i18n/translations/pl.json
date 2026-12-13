@@ -24859,5 +24859,9 @@
   "1cedab8040a63e8c": "Kliknij tekst, aby edytować źródło Markdown tego pliku wraz z przypisami.",
   "2c32ea76d24fae44": "Osiągnięto limit profili",
   "d11b8a710e884b24": "Nie udało się usunąć profilu. Spróbuj ponownie.",
-  "45bbc136977bac28": "Tablica"
+  "45bbc136977bac28": "Tablica",
+  "2df5b258294d7324": "Ten wątek został przekazany podczas bezczynności. Agent zobaczy tylko odpowiedź z przekazania.",
+  "cce6abd97643121a": "Uruchamia umiejętność handoff w nierozliczonym wątku Claude lub Codex tuż przed wygaśnięciem godzinnej pamięci podręcznej promptu Claude, a w pozostałych przypadkach godzinę po ostatniej turze (Codex lub pięciominutowa pamięć podręczna Claude). Twoja następna wiadomość rozpocznie wtedy nową sesję, która widzi tylko odpowiedź z przekazania. Zastępuje kompaktowanie przed wygaśnięciem pamięci podręcznej i nic nie robi bez umiejętności o nazwie handoff.",
+  "c067d99d34d9762a": "Przekazuj bezczynne wątki",
+  "6008c6e7dfdec0e1": "claude codex handoff przekazanie wyczyść nowa sesja bezczynny prompt pamięć podręczna tokeny"
 }

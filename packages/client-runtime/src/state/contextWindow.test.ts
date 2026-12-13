@@ -1,5 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  IDLE_HANDOFF_TEXT,
+  MessageId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -43,6 +45,7 @@ function sendInput(
     readonly promptOutsideWindow?: boolean;
     readonly text?: string;
     readonly threadIdle?: boolean;
+    readonly idleHandoff?: boolean;
   } = {},
 ) {
   const source = overrides.source ?? claude;
@@ -109,9 +112,23 @@ function sendInput(
         },
       },
     ],
+    messages:
+      overrides.idleHandoff === true
+        ? [
+            {
+              id: MessageId.make("message-1"),
+              role: "user",
+              text: IDLE_HANDOFF_TEXT,
+              attachments: [],
+              createdBy: "agent",
+              creationSource: "server",
+            },
+          ]
+        : [],
     runs: [
       {
         id: RunId.make("run-1"),
+        userMessageId: MessageId.make("message-1"),
         ordinal: 1,
         providerInstanceId: source,
         modelSelection: sourceSelection,
@@ -194,6 +211,11 @@ describe("compactBeforeSendTokens", () => {
       expected: false,
     },
     { name: "while the thread is working", threadIdle: false, expected: false },
+    {
+      name: "after an idle handoff, whose next send starts fresh",
+      idleHandoff: true,
+      expected: false,
+    },
   ] as const)("$name", ({ name: _name, expected, ...overrides }) => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
       expected ? 293_611 : null,

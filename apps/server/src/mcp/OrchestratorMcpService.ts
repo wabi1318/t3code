@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
+  isIdleHandoffPrompt,
   isProviderAvailable,
   MessageId,
   type ModelSelection,
@@ -1378,7 +1379,11 @@ function timelineItem(input: {
     runId: input.row.item.runId,
     messageId,
     createdBy:
-      message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
+      message === undefined
+        ? null
+        : idleCompactionOf(message) || isIdleHandoffPrompt(message)
+          ? "system"
+          : message.createdBy,
     creationSource: message?.creationSource ?? null,
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
     type: input.row.item.type,

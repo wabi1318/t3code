@@ -233,7 +233,10 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
-  /** Start a new provider session; needs the server's `freshContext` capability. */
+  /**
+   * Start a new provider session; needs the server's `freshContext` capability. `false` keeps the
+   * conversation where the server would start fresh on its own, after an idle handoff.
+   */
   readonly freshContext?: boolean;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
@@ -964,7 +967,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(input.sourceProposedPlan === undefined
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
-        ...(input.freshContext ? { freshContext: true } : {}),
+        ...(input.freshContext === undefined ? {} : { freshContext: input.freshContext }),
         dispatchMode: { type: "start_immediately" },
       },
       resend,
@@ -995,7 +998,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...(input.sourceProposedPlan === undefined
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),
-      ...(input.freshContext ? { freshContext: true } : {}),
+      ...(input.freshContext === undefined ? {} : { freshContext: input.freshContext }),
       ...(requestedMode !== "queue" ? { deliveryIntent: requestedMode } : {}),
       dispatchMode,
     },

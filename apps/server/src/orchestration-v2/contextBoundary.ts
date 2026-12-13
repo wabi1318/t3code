@@ -6,12 +6,19 @@ import type {
 
 import { cancelledBeforeStart } from "./RestartBackgroundNote.ts";
 
-/** A fresh-session schedule run starts a side conversation; the thread's own one continues past it. */
+/**
+ * A fresh-session schedule run starts a side conversation; the thread's own one continues past it.
+ * One that starts fresh because an idle handoff cleared the thread continues the thread's own.
+ */
 export function isScheduledFreshRun(
-  run: Pick<OrchestrationV2Run, "id" | "freshContext" | "userMessageId">,
+  run: Pick<OrchestrationV2Run, "id" | "freshContext" | "freshAfterIdleHandoff" | "userMessageId">,
   turnItems: OrchestrationV2ThreadProjection["turnItems"],
 ): boolean {
-  return run.freshContext === true && scheduledRunTaskId(run, turnItems) !== undefined;
+  return (
+    run.freshContext === true &&
+    run.freshAfterIdleHandoff === undefined &&
+    scheduledRunTaskId(run, turnItems) !== undefined
+  );
 }
 
 /** The schedule that sent the run's prompt, when one did. */

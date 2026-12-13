@@ -799,6 +799,68 @@ export function idleCompactionOf(
     : undefined;
 }
 
+/** What T3 Code sends an idle thread before its prompt cache expires: the user's `handoff` skill. */
+export const IDLE_HANDOFF_TEXT = "$handoff";
+
+type IdleHandoffPromptFields = Pick<
+  CompactionMessageFields,
+  "text" | "attachments" | "createdBy" | "creationSource"
+> & { readonly scheduledTaskId?: ScheduledTaskId | undefined };
+
+/** T3 Code's own idle `$handoff`. Only the server sends as `agent` from `server`, so a typed one never matches. */
+export function isIdleHandoffPrompt(prompt: IdleHandoffPromptFields): boolean {
+  return (
+    prompt.createdBy === "agent" &&
+    prompt.creationSource === "server" &&
+    prompt.text.trim() === IDLE_HANDOFF_TEXT &&
+    (prompt.attachments?.length ?? 0) === 0
+  );
+}
+
+/**
+ * The idle handoff a send would follow: the latest started run, skipping a schedule's side
+ * conversations, when it completed as one. That send starts fresh unless it keeps the session.
+ */
+export function idleHandoffRunToClear<
+  R extends Pick<
+    OrchestrationV2Run,
+    | "ordinal"
+    | "status"
+    | "startedAt"
+    | "restartContinuationOfRunId"
+    | "freshContext"
+    | "freshAfterIdleHandoff"
+  >,
+>(
+  runs: ReadonlyArray<R>,
+  promptOf: (run: R) => IdleHandoffPromptFields | undefined,
+): R | undefined {
+  const started = runs
+    .filter(
+      (run) =>
+        run.status !== "queued" &&
+        !(
+          run.status === "cancelled" &&
+          run.startedAt === null &&
+          run.restartContinuationOfRunId === undefined
+        ),
+    )
+    .sort((left, right) => right.ordinal - left.ordinal);
+  for (const run of started) {
+    const prompt = promptOf(run);
+    if (
+      run.freshContext === true &&
+      run.freshAfterIdleHandoff === undefined &&
+      prompt?.scheduledTaskId !== undefined
+    )
+      continue;
+    return run.status === "completed" && prompt !== undefined && isIdleHandoffPrompt(prompt)
+      ? run
+      : undefined;
+  }
+  return undefined;
+}
+
 export const OrchestrationV2RunStatus = Schema.Literals([
   "preparing",
   "queued",
@@ -941,6 +1003,11 @@ export const OrchestrationV2Run = Schema.Struct({
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
+  /**
+   * The idle handoff run this fresh start follows. Its session carries that run's reply and, even
+   * when a schedule sent it, continues the thread's own conversation instead of a side one.
+   */
+  freshAfterIdleHandoff: Schema.optional(RunId),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   /**
@@ -3975,6 +4042,8 @@ export const OrchestrationV2Command = Schema.Union([
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
+    /** The run whose idle spell T3 Code's `$handoff` closes; skipped once another run follows it. */
+    idleHandoffOfRunId: Schema.optional(RunId),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */

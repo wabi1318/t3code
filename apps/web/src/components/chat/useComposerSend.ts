@@ -4,7 +4,12 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
-import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
+import {
+  armFreshSession,
+  disarmFreshSession,
+  readFreshSessionArm,
+  readKeptIdleHandoff,
+} from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -268,6 +273,8 @@ interface ComposerSendInput {
   readonly keepFullHistory: boolean;
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
+  /** The idle handoff whose next send the server starts fresh, unless this thread keeps it. */
+  readonly idleHandoffRunId: string | null;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
@@ -367,6 +374,7 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable,
+    idleHandoffRunId,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -980,6 +988,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
+    const keepsIdleHandoffSession =
+      freshArm === undefined &&
+      idleHandoffRunId !== null &&
+      readKeptIdleHandoff(routeThreadKey) === idleHandoffRunId;
+    const startsFresh =
+      freshArm !== undefined || (idleHandoffRunId !== null && !keepsIdleHandoffSession);
     if (!hasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1086,7 +1100,7 @@ export function useComposerSend(input: ComposerSendInput) {
       keepFullHistory,
       phase,
       dispatchMode,
-      freshContext: freshArm !== undefined,
+      freshContext: startsFresh,
     });
     if (missingWorktreeBaseBranch) {
       setThreadError(
@@ -1670,7 +1684,11 @@ export function useComposerSend(input: ComposerSendInput) {
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
-          ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(freshArm !== undefined
+            ? { freshContext: true }
+            : keepsIdleHandoffSession
+              ? { freshContext: false }
+              : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },

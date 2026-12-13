@@ -1,4 +1,5 @@
 import {
+  idleHandoffRunToClear,
   resolveIdleCompaction,
   type ModelSelection,
   type OrchestrationV2ProviderTurn,
@@ -256,6 +257,24 @@ export function hasDismissedResumeCompaction(
   });
 }
 
+/**
+ * The completed idle handoff a send in this thread would follow, which makes that send start a
+ * fresh session on the server (see `idleHandoffRunToClear`).
+ */
+export function pendingIdleHandoffRun(
+  projection: Pick<ThreadStructure, "runs" | "messages" | "visibleTurnItems">,
+): ThreadStructure["runs"][number] | undefined {
+  return idleHandoffRunToClear(projection.runs, (run) => {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    if (message !== undefined) return message;
+    const item = projection.visibleTurnItems.find(
+      ({ item: candidate }) =>
+        candidate.type === "user_message" && candidate.messageId === run.userMessageId,
+    )?.item;
+    return item?.type === "user_message" ? item : undefined;
+  });
+}
+
 export function shouldOfferResumeCompaction(input: {
   readonly provider: string | null | undefined;
   readonly usedTokens: number | null | undefined;
@@ -294,6 +313,7 @@ export function compactBeforeSendTokens(input: {
     | "providerTurns"
     | "runtimeRequests"
     | "runs"
+    | "messages"
     | "visibleTurnItems"
   >;
   readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
@@ -316,6 +336,9 @@ export function compactBeforeSendTokens(input: {
     resolveIdleCompaction(input.settings, provider.instanceId) === "off" ||
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
+    // Only mobile calls this, and mobile cannot keep the session after an idle handoff (web can, and
+    // computes its own), so the old session is never read again.
+    pendingIdleHandoffRun(projection) !== undefined ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||
     projection.runs.some((run) => run.status === "queued" && run.queueHeld === true) ||
     (!input.visibleTurnItems.some(

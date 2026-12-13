@@ -23063,5 +23063,9 @@
   "1cedab8040a63e8c": "Klicka på texten för att redigera Markdown-källan för den här filen med fotnoter.",
   "2c32ea76d24fae44": "Du har nått gränsen för antal profiler",
   "d11b8a710e884b24": "Profilen kunde inte tas bort. Försök igen.",
-  "45bbc136977bac28": "Tavla"
+  "45bbc136977bac28": "Tavla",
+  "2df5b258294d7324": "Den här tråden lämnades över medan den var inaktiv. Agenten ser bara svaret från överlämningen.",
+  "cce6abd97643121a": "Kör färdigheten handoff i en oavslutad Claude- eller Codex-tråd strax innan en timslång promptcache i Claude går ut, annars en timme efter den senaste turen (Codex, eller Claudes femminuterscache). Ditt nästa meddelande startar då en ny session som bara ser svaret från överlämningen. Ersätter komprimering innan cachen går ut och gör ingenting utan en färdighet som heter handoff.",
+  "c067d99d34d9762a": "Lämna över inaktiva trådar",
+  "6008c6e7dfdec0e1": "claude codex handoff överlämning rensa ny session inaktiv promptcache token"
 }

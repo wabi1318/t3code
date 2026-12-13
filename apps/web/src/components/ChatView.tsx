@@ -65,7 +65,13 @@ import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
-import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
+import {
+  armFreshSession,
+  disarmFreshSession,
+  keepSessionAfterIdleHandoff,
+  useFreshSessionArmed,
+  useKeptIdleHandoff,
+} from "./chat/freshSessionArms";
 import {
   cancelHeldComposerSend,
   countPreparingComposerImages,
@@ -405,6 +411,7 @@ import {
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
   latestProviderTurnTokenUsage,
+  pendingIdleHandoffRun,
   shouldOfferResumeCompaction,
 } from "@t3tools/client-runtime/state/context-window";
 import {
@@ -2866,7 +2873,12 @@ export default function ChatView(props: ChatViewProps) {
   const freshSessionAvailable =
     activeMessageCount > 0 && serverConfig?.environment.capabilities.freshContext === true;
   const freshSessionArmed = useFreshSessionArmed(routeThreadKey);
-  const freshSessionPending = freshSessionAvailable && freshSessionArmed;
+  // The server starts the send after an idle handoff fresh unless this thread chose to keep it.
+  const idleHandoffRun =
+    serverProjection === null ? undefined : pendingIdleHandoffRun(serverProjection);
+  const keptIdleHandoff = useKeptIdleHandoff(routeThreadKey);
+  const idleHandoffClears = idleHandoffRun !== undefined && keptIdleHandoff !== idleHandoffRun.id;
+  const freshSessionPending = (freshSessionAvailable && freshSessionArmed) || idleHandoffClears;
   // The context window is the current conversation's, so neither a handoff destination nor
   // the fresh session armed by /clear inherits it.
   const resumeCompactionTokens =
@@ -3030,7 +3042,19 @@ export default function ChatView(props: ChatViewProps) {
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
       freshSessionPending && activePendingApproval === null
-        ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
+        ? [
+            freshSessionBannerItem(
+              // An armed /clear only disarms; the idle handoff's banner then offers its own keep.
+              () => {
+                if (freshSessionArmed) disarmFreshSession(routeThreadKey);
+                else if (idleHandoffRun !== undefined)
+                  keepSessionAfterIdleHandoff(routeThreadKey, idleHandoffRun.id);
+              },
+              messages,
+              // An armed /clear starts from nothing; only the idle handoff's own clear carries its reply.
+              freshSessionArmed ? "clear" : "idleHandoff",
+            ),
+          ]
         : [];
     const heldSendItems = composerSendHeld
       ? [
@@ -3435,6 +3459,7 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
+    idleHandoffRunId: idleHandoffRun?.id ?? null,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
