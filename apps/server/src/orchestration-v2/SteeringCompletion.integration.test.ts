@@ -38,6 +38,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -3417,6 +3418,10 @@ it.effect("keeps a scheduled side conversation marked through a steering restart
       const restarted = yield* sideRun;
       assert.equal(restarted.userMessageId, MessageId.make("message:restart"));
       assert.isTrue(restarted.sideConversation);
+      // The run's first prompt still records the schedule, so the thread's own history stays.
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.isTrue(isScheduledFreshRun(restarted, projection.turnItems));
+      assert.equal(contextBoundaryOrdinal(projection), 0);
     }).pipe(Effect.provide(layer));
   }),
 );

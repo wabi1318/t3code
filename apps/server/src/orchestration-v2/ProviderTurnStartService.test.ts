@@ -2293,25 +2293,28 @@ effectIt.effect("sends an idle handoff's reply past a schedule's side conversati
         })),
       ),
     );
-    harness.getTurnStartHistory.mockImplementation(() =>
-      Effect.succeed([
-        {
-          type: "user_message",
-          messageId: handoff.userMessageId,
-          createdBy: "agent",
-          creationSource: "server",
-          text: IDLE_HANDOFF_TEXT,
-          attachments: [],
-        },
-        { type: "assistant_message", text: "Saved notes/resume.md." },
-      ] as never),
+    harness.getTurnStartHistory.mockImplementation((_threadId, runIds) =>
+      Effect.succeed(
+        (runIds?.includes(handoff.id)
+          ? [
+              {
+                type: "user_message",
+                messageId: handoff.userMessageId,
+                createdBy: "agent",
+                creationSource: "server",
+                text: IDLE_HANDOFF_TEXT,
+                attachments: [],
+              },
+              { type: "assistant_message", text: "Saved notes/resume.md." },
+            ]
+          : []) as never,
+      ),
     );
 
     yield* harness.start;
 
     const sent = harness.startTurn.mock.calls[0]?.[0].message.text;
-    expect(sent).toContain("Saved notes/resume.md.");
-    expect(sent).toContain("Continue");
+    expect(sent).toMatch(/Saved notes\/resume\.md\.[\s\S]*\nUser message:\nContinue$/);
   }),
 );
 
