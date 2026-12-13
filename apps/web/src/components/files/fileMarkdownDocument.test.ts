@@ -233,3 +233,28 @@ it("does not rescan frontmatter on unrelated body edits and detects new closing 
     }
   }
 });
+
+it("keeps list markers aligned for nested, shared-line, and multiline task items", () => {
+  const present = (source: string, caret?: number) =>
+    presentFileMarkdown(
+      EditorState.create({ doc: source, extensions: fileMarkdownLanguage() }),
+      new Map(),
+      caret === undefined ? [] : [{ from: caret, to: caret }],
+    );
+  // 入れ子にリンクがあれば、一番外側の項目をまとめて描画する。
+  expect(present("- parent\n  - [link](x)\n")).toMatchObject([{ kind: "preview", from: 0 }]);
+  expect(present("- - child\n")).toMatchObject([{ kind: "preview", from: 0 }]);
+  const task = "- [ ] first\n  second\n";
+  expect(present(task, task.indexOf("second")).map((item) => item.kind)).toContain("bullet");
+  const quoted = "> - first\n>   second\n";
+  expect(present(quoted)).toContainEqual({
+    kind: "hide",
+    from: quoted.indexOf("   second"),
+    to: quoted.indexOf("second"),
+  });
+  const spaced = "-   first\n";
+  expect(present(spaced)).toContainEqual(
+    expect.objectContaining({ kind: "bullet", from: 0, to: spaced.indexOf("first") }),
+  );
+  expect(present("- > first\n  > second\n")).toMatchObject([{ kind: "preview", from: 0 }]);
+});

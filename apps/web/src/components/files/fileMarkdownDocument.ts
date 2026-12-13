@@ -244,10 +244,32 @@ type MarkdownPresentation = SourceRange &
   (
     | { kind: "hide" }
     | { kind: "mark"; tag: string }
-    | { kind: "line"; className: string; headingLevel?: number }
-    | { kind: "preview"; text: string; footnotes?: boolean }
-    | { kind: "bullet"; label: string; checked: boolean | null; markerOffset: number }
+    | { kind: "line"; className: string; headingLevel?: number; style?: string }
+    // listは箇条書きの項目だけが持つ。番号のない項目ではordinalがnull。
+    | { kind: "preview"; text: string; footnotes?: boolean; list?: PreviewList }
+    | { kind: "bullet"; checked: boolean | null; markerOffset: number }
   );
+// 読み取り専用の表示と同じく、同じ種類の入れ子の深さで記号を切り替える。
+const bulletMarkers = ["disc", "circle", "square"];
+const orderedMarkers = ["decimal", "lower-alpha", "lower-roman"];
+export interface PreviewList {
+  readonly ordinal: number | null;
+  readonly gutter: string;
+}
+interface ListContext {
+  readonly bulletDepth: number;
+  readonly orderedDepth: number;
+  readonly ordinal: number | null;
+  // 外側の一覧から順に並べた、記号の欄の幅。
+  readonly gutters: readonly string[];
+}
+const outsideList: ListContext = { bulletDepth: 0, orderedDepth: 0, ordinal: null, gutters: [] };
+const bulletGutter = "1.25rem";
+// 読み取り専用の表示と同じく、2桁以上の番号がある一覧は番号が収まる幅へ広げる。
+function orderedGutter(lastNumber: number) {
+  const digits = String(lastNumber).length;
+  return digits > 1 ? `${digits + 2}ch` : "max(1.25rem, var(--list-marker-sans, 0px))";
+}
 const inlineTags = {
   StrongEmphasis: "strong",
   Emphasis: "em",
@@ -273,14 +295,29 @@ function children(node: SyntaxNode) {
   return result;
 }
 
-function isComplex(node: SyntaxNode, cache: WeakMap<object, boolean>): boolean {
+// 行の字下げでは再現できない項目。項目内の引用は線の位置が変わり、
+// `- - 項目`は1行に記号が2つ並んで記号の置き換えが重なる。
+function needsItemPreview(node: SyntaxNode, doc: Text) {
+  return (
+    node.name === "ListItem" &&
+    children(node).some(
+      (child) =>
+        child.name === "Blockquote" ||
+        ((child.name === "BulletList" || child.name === "OrderedList") &&
+          doc.lineAt(child.from).number === doc.lineAt(node.from).number),
+    )
+  );
+}
+
+function isComplex(node: SyntaxNode, cache: WeakMap<object, boolean>, doc: Text): boolean {
   const key = node.tree ?? node;
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
   const complex =
     previewNodes.has(node.name) ||
     complexInline.has(node.name) ||
-    children(node).some((child) => isComplex(child, cache));
+    needsItemPreview(node, doc) ||
+    children(node).some((child) => isComplex(child, cache, doc));
   cache.set(key, complex);
   return complex;
 }
@@ -300,7 +337,7 @@ export function presentFileMarkdown(
   const hide = (node: SourceRange) => {
     if (node.to > node.from) result.push({ kind: "hide", from: node.from, to: node.to });
   };
-  const preview = (node: SyntaxNode) => {
+  const preview = (node: SyntaxNode, list: ListContext) => {
     const from = state.doc.lineAt(node.from).from;
     const references = new Set<string>();
     const collect = (child: SyntaxNode) => {
@@ -321,21 +358,102 @@ export function presentFileMarkdown(
       from,
       to: node.to,
       text: [state.sliceDoc(from, node.to), ...references].join("\n\n"),
+      ...(node.name === "ListItem"
+        ? { list: { ordinal: list.ordinal, gutter: list.gutters.at(-1)! } }
+        : {}),
     });
   };
-  const render = (node: SyntaxNode, reveal = false) => {
+  const presentListItem = (node: SyntaxNode, list: ListContext) => {
+    const [mark, ...content] = children(node);
+    if (mark?.name !== "ListMark") return;
+    const ordered = list.ordinal !== null;
+    const markers = ordered ? orderedMarkers : bulletMarkers;
+    const typeDepth = ordered ? list.orderedDepth : list.bulletDepth;
+    const style = [
+      `--list-gutter:${list.gutters.at(-1)}`,
+      `--list-indent:calc(${list.gutters.join(" + ")})`,
+      `--list-marker:${markers[Math.min(typeDepth, markers.length) - 1]}`,
+      ...(ordered ? [`--list-ordinal:${list.ordinal}`] : []),
+    ].join(";");
+    const className = ordered
+      ? "file-markdown-list file-markdown-list-ordered"
+      : "file-markdown-list";
+    const markLine = state.doc.lineAt(mark.from);
+    if (!active({ from: mark.from, to: markLine.to })) {
+      result.push({
+        kind: "line",
+        from: mark.from,
+        to: mark.to,
+        className: `${className} file-markdown-list-item`,
+        style,
+      });
+      const indent = /[ \t]*$/.exec(state.sliceDoc(markLine.from, mark.from))![0].length;
+      const marker = {
+        from: mark.from - indent,
+        to: mark.to + /^[ \t]*/.exec(state.sliceDoc(mark.to, markLine.to))![0].length,
+      };
+      // チェック項目は記号の位置にチェックボックスを置く。原文表示中は記号を残す。
+      const task = content.find((child) => child.name === "Task");
+      if (task && !active(task)) hide(marker);
+      else result.push({ kind: "bullet", ...marker, checked: null, markerOffset: mark.from });
+    }
+    for (const child of content) {
+      if (child.name === "BulletList" || child.name === "OrderedList") continue;
+      // 長い項目でも、画面に見えている行だけを処理する。
+      const from = Math.max(child.from, viewport.from);
+      const to = Math.min(child.to, viewport.to);
+      if (from > to) continue;
+      const last = state.doc.lineAt(to).number;
+      for (let number = state.doc.lineAt(from).number; number <= last; number++) {
+        const line = state.doc.line(number);
+        if (number === markLine.number || active(line)) continue;
+        result.push({ kind: "line", from: line.from, to: line.to, className, style });
+        // 項目を囲む引用の記号は残し、その後ろの空白だけを隠して字下げが二重になるのを防ぐ。
+        const [prefix, quotes = ""] = /^((?:[ \t]*>)*)[ \t]*/.exec(line.text)!;
+        hide({ from: line.from + quotes.length, to: line.from + prefix.length });
+      }
+    }
+  };
+  const renderChildren = (node: SyntaxNode, reveal: boolean, list: ListContext) => {
+    if (node.name !== "BulletList" && node.name !== "OrderedList") {
+      for (const child of children(node)) render(child, reveal, list);
+      return;
+    }
+    // ファイルの読み取り専用表示と同じく、先頭の番号から連番にする。
+    // 原文の番号をそのまま出すのは、読み取り専用表示でも送信したメッセージだけ。
+    const ordered = node.name === "OrderedList";
+    const items = children(node);
+    const mark = items[0]?.firstChild;
+    let ordinal = ordered && mark ? Number.parseInt(state.sliceDoc(mark.from, mark.to), 10) : null;
+    const gutter =
+      ordinal === null
+        ? bulletGutter
+        : orderedGutter(ordinal + items.filter((child) => child.name === "ListItem").length - 1);
+    const nested = {
+      bulletDepth: list.bulletDepth + (ordered ? 0 : 1),
+      orderedDepth: list.orderedDepth + (ordered ? 1 : 0),
+      gutters: [...list.gutters, gutter],
+    };
+    for (const child of items) {
+      // 長い一覧でも、画面に見えている項目だけを処理する。
+      if (child.to >= viewport.from && child.from <= viewport.to)
+        render(child, reveal, { ...nested, ordinal });
+      if (ordinal !== null && child.name === "ListItem") ordinal++;
+    }
+  };
+  const render = (node: SyntaxNode, reveal = false, list = outsideList) => {
     if (node.to < viewport.from || node.from > viewport.to) return;
     const complex =
       previewNodes.has(node.name) ||
       ["ListItem", "Blockquote", "Paragraph", "Task"].includes(node.name) ||
       /Heading/.test(node.name);
-    if (complex && isComplex(node, complexity)) {
-      if (mode !== "inline" && !active(node)) preview(node);
+    if (complex && isComplex(node, complexity, state.doc)) {
+      if (mode !== "inline" && !active(node)) preview(node, list);
       return;
     }
     if (mode === "blocks") {
       if (["Paragraph", "Task"].includes(node.name) || /Heading/.test(node.name)) return;
-      for (const child of children(node)) render(child);
+      renderChildren(node, reveal, list);
       return;
     }
     if (node.name === "Paragraph" || node.name === "Task" || /Heading/.test(node.name))
@@ -361,26 +479,12 @@ export function presentFileMarkdown(
       result.push({ kind: "line", from: node.from, to: node.to, className: "file-markdown-quote" });
       if (!active({ from: node.from, to: state.doc.lineAt(node.from).to })) hide(node);
     }
-    if (
-      node.name === "ListMark" &&
-      !active({ from: node.from, to: state.doc.lineAt(node.from).to })
-    ) {
-      const marker = state.sliceDoc(node.from, node.to);
-      result.push({
-        kind: "bullet",
-        from: node.from,
-        to: node.to,
-        label: /^\d/.test(marker) ? marker : "•",
-        checked: null,
-        markerOffset: node.from,
-      });
-    }
+    if (node.name === "ListItem") presentListItem(node, list);
     if (node.name === "TaskMarker" && !reveal)
       result.push({
         kind: "bullet",
         from: node.from,
         to: node.to,
-        label: "",
         checked: state.sliceDoc(node.from, node.to).toLowerCase() === "[x]",
         markerOffset: node.from,
       });
@@ -402,7 +506,7 @@ export function presentFileMarkdown(
               : node.to,
         });
     }
-    for (const child of children(node)) render(child, reveal);
+    renderChildren(node, reveal, list);
   };
   const root = syntaxTree(state).topNode;
   for (
