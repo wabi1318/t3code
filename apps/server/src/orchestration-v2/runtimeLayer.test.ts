@@ -10901,6 +10901,8 @@ it.layer(layerSharedApplicationDataPlaneTest)("idle handoff", (it) => {
     { key: "scheduled", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
     // A schedule's side conversation in between leaves the pending clear for the next send.
     { key: "side", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
+    // Queued behind that side conversation, it reserves its fresh session only when it starts.
+    { key: "behind-side", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
     // A pending merge-back applies to the current session, so the send keeps it.
     { key: "merge-back", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: false },
   ] as const)(
@@ -11109,6 +11111,22 @@ it.layer(layerSharedApplicationDataPlaneTest)("idle handoff", (it) => {
           yield* send("side", "Check the build", "user", true, true);
           yield* complete("side");
           yield* send("next", "Continue");
+        } else if (test.key === "behind-side") {
+          yield* send("side", "Check the build", "user", true, true);
+          const providerThreadsBefore = (yield* orchestrator.getThreadProjection(threadId))
+            .providerThreads.length;
+          yield* send("next", "Continue");
+          assert.equal((yield* runOf("next")).status, "queued");
+          assert.lengthOf(
+            (yield* orchestrator.getThreadProjection(threadId)).providerThreads,
+            providerThreadsBefore,
+          );
+          yield* complete("side");
+          yield* orchestrator.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make(`runtime-layer-idle-handoff-${test.key}-start`),
+            threadId,
+          });
         } else {
           yield* send("next", "Continue", "user", test.keep);
         }

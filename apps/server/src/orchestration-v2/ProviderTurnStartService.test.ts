@@ -27,6 +27,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
+  IDLE_HANDOFF_TEXT,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -1389,6 +1390,17 @@ function makeLocalCommandHarness(input: {
       ),
     }),
   );
+  const getTurnStartHistory = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getTurnStartHistory"]>(
+    () =>
+      input.sideChat !== undefined || input.previousTurn !== undefined
+        ? Effect.succeed([])
+        : Effect.fail(
+            new ProjectionStore.ProjectionStoreReadError({
+              threadId,
+              cause: input.historyReadFailureAfterFallback,
+            }),
+          ),
+  );
   const getInheritedBackgroundTurnItems = vi.fn<
     ProjectionStore.ProjectionStoreV2Shape["getInheritedBackgroundTurnItems"]
   >((params) =>
@@ -1487,15 +1499,7 @@ function makeLocalCommandHarness(input: {
           getInheritedBackgroundTurnItems,
           getThread,
           getRun,
-          getTurnStartHistory: () =>
-            input.sideChat !== undefined || input.previousTurn !== undefined
-              ? Effect.succeed([])
-              : Effect.fail(
-                  new ProjectionStore.ProjectionStoreReadError({
-                    threadId,
-                    cause: input.historyReadFailureAfterFallback,
-                  }),
-                ),
+          getTurnStartHistory,
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
@@ -1532,6 +1536,7 @@ function makeLocalCommandHarness(input: {
     settledRuns,
     getThreadRecords,
     getTurnStartContext,
+    getTurnStartHistory,
     getInheritedBackgroundTurnItems,
     getThread,
     getRun,
@@ -2226,6 +2231,87 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("New steering instruction");
     expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
+  }),
+);
+
+effectIt.effect("sends an idle handoff's reply past a schedule's side conversation", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      sideChat: { contextRun: "delivered" },
+    });
+    const projection = harness.projection();
+    const run = projection.runs.at(-1)!;
+    const earlier = (id: string, ordinal: number, status: "completed" | "failed") => ({
+      ...run,
+      id: RunId.make(id),
+      ordinal,
+      status,
+      userMessageId: MessageId.make(`${id}-prompt`),
+      activeAttemptId: null,
+    });
+    const handoff = earlier("handoff-run", 1, "completed");
+    const failed = {
+      ...earlier("failed-run", 2, "failed"),
+      freshContext: true,
+      freshAfterIdleHandoff: handoff.id,
+    };
+    const side = { ...earlier("side-run", 3, "completed"), freshContext: true };
+    harness.setProjection({
+      ...projection,
+      runs: [handoff, failed, side, { ...run, ordinal: 4 }],
+      messages: [
+        {
+          ...projection.messages.at(-1)!,
+          id: side.userMessageId,
+          runId: side.id,
+          scheduledTaskId: ScheduledTaskId.make("nightly"),
+        },
+        ...projection.messages,
+      ],
+    });
+    // As the store does, turn start loads this run's prompt only; others are read by run.
+    const loadContext = harness.getTurnStartContext.getMockImplementation()!;
+    harness.getTurnStartContext.mockImplementation(() =>
+      loadContext().pipe(
+        Effect.map((context) => ({
+          ...context,
+          messages: context.messages.filter((message) => message.runId === run.id),
+        })),
+      ),
+    );
+    const readRecords = harness.getThreadRecords.getMockImplementation()!;
+    harness.getThreadRecords.mockImplementation((id, fields, filter) =>
+      readRecords(id, fields, filter).pipe(
+        Effect.map((records) => ({
+          ...records,
+          messages: records.messages.filter(
+            (message) =>
+              filter?.messageRunIds === undefined ||
+              filter.messageRunIds.some((runId) => runId === message.runId),
+          ),
+        })),
+      ),
+    );
+    harness.getTurnStartHistory.mockImplementation(() =>
+      Effect.succeed([
+        {
+          type: "user_message",
+          messageId: handoff.userMessageId,
+          createdBy: "agent",
+          creationSource: "server",
+          text: IDLE_HANDOFF_TEXT,
+          attachments: [],
+        },
+        { type: "assistant_message", text: "Saved notes/resume.md." },
+      ] as never),
+    );
+
+    yield* harness.start;
+
+    const sent = harness.startTurn.mock.calls[0]?.[0].message.text;
+    expect(sent).toContain("Saved notes/resume.md.");
+    expect(sent).toContain("Continue");
   }),
 );
 
