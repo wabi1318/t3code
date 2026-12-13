@@ -3046,7 +3046,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRun.freshContext === undefined &&
         parseGoalCommand(queuedMessage) === null &&
         !contextTransferPending(projection)
-          ? yield* startsFreshAfterIdleHandoff(threadId, queuedMessage).pipe(
+          ? yield* startsFreshAfterIdleHandoff(threadId, queuedMessage, projection).pipe(
               Effect.mapError(
                 (cause) =>
                   new OrchestratorDispatchError({
