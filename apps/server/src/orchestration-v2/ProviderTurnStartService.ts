@@ -448,7 +448,7 @@ export const layer: Layer.Layer<
       ) {
         if (!projection.runs.some((candidate) => candidate.freshAfterIdleHandoff !== undefined))
           return "";
-        // A schedule's side conversation is told apart by its prompt, which turn start omits.
+        // Side conversations recorded without a mark need their prompt, which turn start omits.
         const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
           messageRoles: ["user"],
           messageRunIds: projection.runs

@@ -1,6 +1,7 @@
 import {
   isIdleHandoffPrompt,
   isListedThreadLineage,
+  isSideConversationRun,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -23,7 +24,13 @@ const HANDOFF_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 export function latestOwnRun<
   R extends Pick<
     OrchestrationV2Run,
-    "ordinal" | "status" | "startedAt" | "freshContext" | "freshAfterIdleHandoff" | "userMessageId"
+    | "ordinal"
+    | "status"
+    | "startedAt"
+    | "freshContext"
+    | "freshAfterIdleHandoff"
+    | "sideConversation"
+    | "userMessageId"
   >,
 >(
   runs: ReadonlyArray<R>,
@@ -31,30 +38,15 @@ export function latestOwnRun<
     Pick<OrchestrationV2ThreadProjection["messages"][number], "id" | "scheduledTaskId">
   >,
 ): R | undefined {
+  const promptOf = (run: R) => messages.find((message) => message.id === run.userMessageId);
   let latest: R | undefined;
   for (const run of runs) {
     // A removed or steered queued message leaves a cancelled run that never started.
     if (run.status === "cancelled" && run.startedAt === null) continue;
-    if (isSideConversationRun(run, messages)) continue;
+    if (isSideConversationRun(run, promptOf(run))) continue;
     if (latest === undefined || run.ordinal > latest.ordinal) latest = run;
   }
   return latest;
-}
-
-/** A schedule's fresh run, which runs in a side conversation rather than the thread's own. */
-function isSideConversationRun<
-  R extends Pick<OrchestrationV2Run, "freshContext" | "freshAfterIdleHandoff" | "userMessageId">,
->(
-  run: R,
-  messages: ReadonlyArray<
-    Pick<OrchestrationV2ThreadProjection["messages"][number], "id" | "scheduledTaskId">
-  >,
-): boolean {
-  return (
-    run.freshContext === true &&
-    run.freshAfterIdleHandoff === undefined &&
-    messages.find((message) => message.id === run.userMessageId)?.scheduledTaskId !== undefined
-  );
 }
 
 export type IdleHandoffRecords = Pick<
@@ -172,7 +164,13 @@ export function idleHandoffWindow(
 export function idleHandoffNoteSource<
   R extends Pick<
     OrchestrationV2Run,
-    "ordinal" | "status" | "startedAt" | "freshContext" | "freshAfterIdleHandoff" | "userMessageId"
+    | "ordinal"
+    | "status"
+    | "startedAt"
+    | "freshContext"
+    | "freshAfterIdleHandoff"
+    | "sideConversation"
+    | "userMessageId"
   >,
 >(
   runs: ReadonlyArray<R>,
@@ -181,7 +179,12 @@ export function idleHandoffNoteSource<
   >,
   run: R,
 ): OrchestrationV2Run["freshAfterIdleHandoff"] {
-  if (isSideConversationRun(run, messages)) return undefined;
+  const isSide = (candidate: R) =>
+    isSideConversationRun(
+      candidate,
+      messages.find((message) => message.id === candidate.userMessageId),
+    );
+  if (isSide(run)) return undefined;
   let sessionStart: R | undefined;
   for (const candidate of runs) {
     if (
@@ -189,7 +192,7 @@ export function idleHandoffNoteSource<
       candidate.freshContext !== true ||
       candidate.status === "queued" ||
       (candidate.status === "cancelled" && candidate.startedAt === null) ||
-      isSideConversationRun(candidate, messages)
+      isSide(candidate)
     )
       continue;
     if (sessionStart === undefined || candidate.ordinal > sessionStart.ordinal)
@@ -202,7 +205,7 @@ export function idleHandoffNoteSource<
       candidate.ordinal >= start.ordinal &&
       candidate.ordinal < run.ordinal &&
       candidate.status === "completed" &&
-      !isSideConversationRun(candidate, messages),
+      !isSide(candidate),
   );
   return delivered ? undefined : start.freshAfterIdleHandoff;
 }

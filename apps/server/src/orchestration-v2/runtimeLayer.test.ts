@@ -11113,6 +11113,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("idle handoff", (it) => {
           yield* send("next", "Continue", "user", test.keep);
         }
         const next = yield* runOf("next");
+        // Only a schedule's side conversation is marked, never a fresh start after a handoff.
+        assert.isUndefined(next.sideConversation);
+        if (test.key === "side") assert.isTrue((yield* runOf("side")).sideConversation);
         assert.equal(next.freshContext === true, test.fresh);
         assert.equal(next.freshAfterIdleHandoff === (yield* runOf("handoff")).id, test.fresh);
       }),

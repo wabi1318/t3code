@@ -536,6 +536,13 @@ describe("idleHandoffWindow", () => {
       },
     ];
     expect(idleHandoffWindow(side, NOW_MS)?.runId).toBe(runId);
+    // A steering restart swaps the prompt for the user's, so the run's own mark decides.
+    side.runs = side.runs.map((run) =>
+      run.id === runId
+        ? run
+        : { ...run, userMessageId: MessageId.make("steer"), sideConversation: true },
+    );
+    expect(idleHandoffWindow(side, NOW_MS)?.runId).toBe(runId);
   });
 });
 
@@ -551,6 +558,8 @@ describe("idleHandoffNoteSource", () => {
       readonly fresh?: boolean;
       readonly freshAfterIdleHandoff?: RunId;
       readonly side?: boolean;
+      /** A side conversation whose scheduled prompt a steering restart replaced. */
+      readonly steeredSide?: boolean;
     } = {},
   ) => ({
     ordinal,
@@ -559,6 +568,7 @@ describe("idleHandoffNoteSource", () => {
     providerThreadId: ProviderThreadId.make(providerThread),
     freshContext: options.fresh === true || options.freshAfterIdleHandoff !== undefined,
     userMessageId: options.side === true ? sideMessageId : MessageId.make(`message-${ordinal}`),
+    ...(options.steeredSide === true ? { sideConversation: true as const } : {}),
     ...(options.freshAfterIdleHandoff === undefined
       ? {}
       : { freshAfterIdleHandoff: options.freshAfterIdleHandoff }),
@@ -623,6 +633,16 @@ describe("idleHandoffNoteSource", () => {
       [handoff, run(3, "failed", "new", { freshAfterIdleHandoff: handoffId })],
       run(4, "completed", "side-session", { fresh: true, side: true }),
       undefined,
+    ],
+    [
+      "a run after a side conversation the user steered",
+      [
+        handoff,
+        run(3, "failed", "new", { freshAfterIdleHandoff: handoffId }),
+        run(4, "completed", "side-session", { fresh: true, steeredSide: true }),
+      ],
+      run(5, "completed", "new"),
+      handoffId,
     ],
   ] as const)("finds the handoff for %s", (_, earlier, current, source) => {
     expect(idleHandoffNoteSource([...earlier, current], messages, current)).toBe(source);
