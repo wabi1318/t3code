@@ -7,6 +7,7 @@ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntri
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
@@ -1868,6 +1869,67 @@ function ScopedHandoffIdleThreadsRow() {
           onCheckedChange={(checked) => updateSettings({ handoffIdleThreads: Boolean(checked) })}
           aria-label={gt`Hand off idle threads`}
         />
+      }
+    />
+  );
+}
+
+/** Same scope requirement as `CompactIdleThreadsRow`. */
+export function HandoffLongThreadsRow() {
+  return useOptionalSettingsScope() === null ? null : <ScopedHandoffLongThreadsRow />;
+}
+
+const HANDOFF_CONTEXT_TOKEN_CHOICES = [200_000, 300_000, 400_000, 500_000];
+
+function ScopedHandoffLongThreadsRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const { handoffAtContextTokens: limit } = useScopedSettings();
+  const mixed = useScopedSettingsMixed(["handoffAtContextTokens"]);
+  const updateSettings = useUpdateScopedSettings();
+  const describeLimit = (value: string) =>
+    value === "off"
+      ? gt({ context: "hand off long threads" })`Never`
+      : gt`${{ tokens: Number(value).toLocaleString(locale) }} tokens`;
+  // A limit another client stored stays selectable.
+  const tokenChoices =
+    limit === null || HANDOFF_CONTEXT_TOKEN_CHOICES.includes(limit)
+      ? HANDOFF_CONTEXT_TOKEN_CHOICES
+      : [...HANDOFF_CONTEXT_TOKEN_CHOICES, limit].sort((left, right) => left - right);
+
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("handoff-long-threads")}
+      description={gt`Runs the handoff skill on a Claude or Codex thread when a turn ends with at least this much context. Your next message then starts a fresh session that sees only the handoff's reply. If you keep the current session instead, it is not handed off for its size again. Does nothing without a skill named handoff.`}
+      settingKeys={["handoffAtContextTokens"]}
+      mixed={mixed}
+      control={
+        <Select
+          value={mixed ? null : String(limit ?? "off")}
+          onValueChange={(value) => {
+            if (value !== null)
+              updateSettings({ handoffAtContextTokens: value === "off" ? null : Number(value) });
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-56"
+            aria-label={gt`Hand off long threads`}
+          >
+            <SelectValue>
+              {(value: string | null) => (value === null ? gt`Mixed` : describeLimit(value))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {["off", ...tokenChoices.map(String)].map((value) => (
+              <SelectItem hideIndicator key={value} value={value}>
+                {describeLimit(value)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
       }
     />
   );

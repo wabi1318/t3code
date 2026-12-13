@@ -1,9 +1,12 @@
 import {
+  isCompactionCommandMessage,
   isIdleHandoffPrompt,
   isListedThreadLineage,
+  isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
@@ -13,6 +16,9 @@ const IDLE_HANDOFF_AFTER_MS = 60 * 60_000;
 // Start this long before the cache expires: enough for the session to resume
 // and send the handoff while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
+// The run's end also queues a delegated child's result and messages the provider never read. Those
+// belong to this session, so a handoff by size waits for them and then checks the thread again.
+const SIZE_HANDOFF_DELAY_MS = 10_000;
 
 const HANDOFF_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
@@ -70,7 +76,8 @@ export type IdleHandoffRecords = Pick<
 >;
 
 /**
- * When an idle Claude or Codex thread should send `$handoff`, or null. Claude's hour-long cache
+ * When a Claude or Codex thread should send `$handoff`, or null. One whose context reached
+ * `handoffAtContextTokens` is due right after its turn. With `handoffIdleThreads`, Claude's hour-long cache
  * ends the window, so the handoff reads it cached; Codex reports no lifetime and a five-minute
  * cache is too short to act on, so those hand off an hour after the last run completed.
  */
@@ -86,7 +93,9 @@ export function idleHandoffWindow(
     contextTransfers,
   }: IdleHandoffRecords,
   nowMs: number,
+  settings: Pick<ServerSettings, "handoffIdleThreads" | "handoffAtContextTokens">,
 ): {
+  readonly reason: "idle" | "contextTokens";
   readonly runId: (typeof runs)[number]["id"];
   readonly startMs: number;
   readonly endMs: number;
@@ -146,6 +155,26 @@ export function idleHandoffWindow(
     )
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
+  if (
+    settings.handoffAtContextTokens !== null &&
+    (usage?.usedTokens ?? 0) >= settings.handoffAtContextTokens &&
+    // The provider may still report the context from before the compaction.
+    !isCompactionCommandMessage(message) &&
+    // This thread is still at work while a delegated child runs, so the child's result comes first.
+    !turnItems.some(
+      (item) =>
+        item.type === "subagent" &&
+        item.origin === "app_owned" &&
+        isOrchestrationV2WorkActive(item.status),
+    )
+  )
+    return {
+      reason: "contextTokens",
+      runId: latestRun.id,
+      startMs: DateTime.toEpochMillis(latestRun.completedAt) + SIZE_HANDOFF_DELAY_MS,
+      endMs: Number.POSITIVE_INFINITY,
+    };
+  if (!settings.handoffIdleThreads) return null;
   const expiresMs =
     usage?.promptCacheExpiresAt === undefined ? Number.NaN : Date.parse(usage.promptCacheExpiresAt);
   if (
@@ -155,9 +184,10 @@ export function idleHandoffWindow(
   ) {
     // After expiry the handoff would re-read the whole conversation uncached.
     if (nowMs >= expiresMs) return null;
-    return { runId: latestRun.id, startMs: expiresMs - LEAD_MS, endMs: expiresMs };
+    return { reason: "idle", runId: latestRun.id, startMs: expiresMs - LEAD_MS, endMs: expiresMs };
   }
   return {
+    reason: "idle",
     runId: latestRun.id,
     startMs: DateTime.toEpochMillis(latestRun.completedAt) + IDLE_HANDOFF_AFTER_MS,
     endMs: Number.POSITIVE_INFINITY,
@@ -228,7 +258,7 @@ export function idleHandoffNote(
   );
   if (reply?.type !== "assistant_message") return null;
   return [
-    "This thread sat idle, so T3 Code cleared its conversation to save tokens. Before clearing, the previous session ran the handoff skill and replied:",
+    "T3 Code cleared this thread's conversation to save tokens. Before clearing, the previous session ran the handoff skill and replied:",
     "",
     reply.text.trim(),
     "",

@@ -807,6 +807,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude codex handoff clear fresh session idle prompt cache tokens")],
   },
   {
+    id: "handoff-long-threads",
+    title: msg("Hand off long threads"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("claude codex handoff clear fresh session context window limit tokens")],
+  },
+  {
     id: "auto-settle-merged-threads",
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",

@@ -34,7 +34,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
-- **Idle handoff**: **Settings → Providers → Advanced → Hand off idle threads** runs your `handoff` skill instead and starts the next message in a fresh session. See [commands and skills](./composer.md#commands-and-skills).
+- **Idle handoff**: **Settings → Providers → Advanced → Hand off idle threads** runs your `handoff` skill instead and starts the next message in a fresh session. **Hand off long threads** does so once a thread reaches the context size you choose. See [commands and skills](./composer.md#commands-and-skills).
 
 ## Steering, usage limits, and tasks
 

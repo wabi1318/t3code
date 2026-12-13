@@ -41,9 +41,10 @@ const offersHandoffSkill = (skills: ReadonlyArray<ServerProviderSkill>) =>
   );
 
 /**
- * With `handoffIdleThreads`, sends `$handoff` when `idleHandoffWindow` opens on a thread whose
- * provider offers the skill; the send after it starts fresh (`idleHandoffRunToClear`). Timers
- * live in memory, so a server restart skips handoffs that were still waiting.
+ * With `handoffIdleThreads` or `handoffAtContextTokens`, sends `$handoff` when `idleHandoffWindow`
+ * opens on a thread whose provider offers the skill; the send after it starts fresh
+ * (`idleHandoffRunToClear`). Timers live in memory, so a server restart skips handoffs that were
+ * still waiting.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -92,7 +93,7 @@ export const make = Effect.gen(function* () {
       // Loops after the wait or a retarget: the thread may have moved on.
       while (true) {
         const current = yield* settings.getSettings;
-        if (!current.handoffIdleThreads) return;
+        if (!current.handoffIdleThreads && current.handoffAtContextTokens === null) return;
         const thread = yield* projections.getThread(threadId);
         if (
           !resolveProjectProviderInstanceEnabled(
@@ -157,7 +158,25 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const window = idleHandoffWindow(records, nowMs);
+        // One handoff by size per session: one that was kept, stopped or failed stays over the
+        // limit, so another would follow every turn.
+        const session = records.providerThreads.find(
+          ({ id }) => id === records.thread.activeProviderThreadId,
+        );
+        const sizeHandoffMessageId = MessageId.make(
+          `context-handoff:${threadId}:${session?.nativeThreadRef?.nativeId ?? session?.id}`,
+        );
+        let window = idleHandoffWindow(records, nowMs, current);
+        if (window?.reason === "contextTokens") {
+          const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+            messageIds: [sizeHandoffMessageId],
+          });
+          if (messages.length > 0)
+            window = idleHandoffWindow(records, nowMs, {
+              ...current,
+              handoffAtContextTokens: null,
+            });
+        }
         if (window?.runId !== runId) return;
         if (nowMs < window.startMs) {
           yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
@@ -168,7 +187,10 @@ export const make = Effect.gen(function* () {
           type: "message.dispatch",
           // One handoff per completed run, even across duplicate events.
           commandId: CommandId.make(`server:idle-handoff:${threadId}:${runId}`),
-          messageId: MessageId.make(`idle-handoff:${threadId}:${runId}`),
+          messageId:
+            window.reason === "contextTokens"
+              ? sizeHandoffMessageId
+              : MessageId.make(`idle-handoff:${threadId}:${runId}`),
           threadId,
           text: IDLE_HANDOFF_TEXT,
           attachments: [],

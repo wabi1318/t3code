@@ -799,7 +799,7 @@ export function idleCompactionOf(
     : undefined;
 }
 
-/** What T3 Code sends an idle thread before its prompt cache expires: the user's `handoff` skill. */
+/** What T3 Code sends a thread that sits idle or reaches its context limit: the user's `handoff` skill. */
 export const IDLE_HANDOFF_TEXT = "$handoff";
 
 type IdleHandoffPromptFields = Pick<
@@ -807,7 +807,7 @@ type IdleHandoffPromptFields = Pick<
   "text" | "attachments" | "createdBy" | "creationSource"
 > & { readonly scheduledTaskId?: ScheduledTaskId | undefined };
 
-/** T3 Code's own idle `$handoff`. Only the server sends as `agent` from `server`, so a typed one never matches. */
+/** T3 Code's own `$handoff`, for idleness or size. Only the server sends as `agent` from `server`, so a typed one never matches. */
 export function isIdleHandoffPrompt(prompt: IdleHandoffPromptFields): boolean {
   return (
     prompt.createdBy === "agent" &&

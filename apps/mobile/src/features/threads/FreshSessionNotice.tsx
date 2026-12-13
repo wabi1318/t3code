@@ -28,7 +28,7 @@ export function FreshSessionNotice(props: {
         message={
           armed
             ? gt`Your next message starts a fresh session. The agent won't see earlier messages in this thread.`
-            : gt`This thread was handed off while idle. Your next message starts a fresh session that sees only the handoff's reply.`
+            : gt`This thread was handed off. Your next message starts a fresh session that sees only the handoff's reply.`
         }
         icon="arrow.clockwise"
         floating

@@ -22929,8 +22929,13 @@
   "2c32ea76d24fae44": "You’ve reached the profile limit",
   "d11b8a710e884b24": "The profile could not be removed. Try again.",
   "45bbc136977bac28": "Board",
-  "2df5b258294d7324": "This thread was handed off while idle. The agent will see only the handoff's reply.",
   "cce6abd97643121a": "Runs the handoff skill on an unsettled Claude or Codex thread just before an hour-long Claude prompt cache expires, or an hour after the last turn otherwise (Codex, or Claude's five-minute cache). Your next message then starts a fresh session that sees only the handoff's reply. Replaces compacting before the cache expires, and does nothing without a skill named handoff.",
   "c067d99d34d9762a": "Hand off idle threads",
-  "6008c6e7dfdec0e1": "claude codex handoff clear fresh session idle prompt cache tokens"
+  "6008c6e7dfdec0e1": "claude codex handoff clear fresh session idle prompt cache tokens",
+  "f7bb36bc65e253d6": "This thread was handed off. The agent will see only the handoff's reply.",
+  "bab67dc333fd4d7c": "Never",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "6a5c566392d8198e": "Runs the handoff skill on a Claude or Codex thread when a turn ends with at least this much context. Your next message then starts a fresh session that sees only the handoff's reply. If you keep the current session instead, it is not handed off for its size again. Does nothing without a skill named handoff.",
+  "5139ae84b65aebb1": "Hand off long threads",
+  "92a7db25ec12d55c": "claude codex handoff clear fresh session context window limit tokens"
 }

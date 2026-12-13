@@ -23215,8 +23215,13 @@
   "2c32ea76d24fae44": "Has alcanzado el límite de perfiles",
   "d11b8a710e884b24": "No se pudo eliminar el perfil. Inténtalo de nuevo.",
   "45bbc136977bac28": "Tablero",
-  "2df5b258294d7324": "Este hilo se traspasó mientras estaba inactivo. El agente solo verá la respuesta del traspaso.",
   "cce6abd97643121a": "Ejecuta la skill handoff en un hilo de Claude o Codex sin cerrar justo antes de que caduque una caché de prompts de Claude de una hora, o una hora después del último turno en los demás casos (Codex o la caché de cinco minutos de Claude). Tu próximo mensaje inicia entonces una sesión nueva que solo ve la respuesta del traspaso. Sustituye a compactar antes de que caduque la caché y no hace nada sin una skill llamada handoff.",
   "c067d99d34d9762a": "Traspasar hilos inactivos",
-  "6008c6e7dfdec0e1": "claude codex handoff traspaso limpiar sesión nueva inactivo caché prompt tokens"
+  "6008c6e7dfdec0e1": "claude codex handoff traspaso limpiar sesión nueva inactivo caché prompt tokens",
+  "f7bb36bc65e253d6": "Este hilo se traspasó. El agente solo verá la respuesta del traspaso.",
+  "bab67dc333fd4d7c": "Nunca",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "6a5c566392d8198e": "Ejecuta la skill handoff en un hilo de Claude o Codex cuando un turno termina con al menos este contexto. Tu próximo mensaje inicia entonces una sesión nueva que solo ve la respuesta del traspaso. Si en su lugar conservas la sesión actual, no se vuelve a traspasar por su tamaño. No hace nada sin una skill llamada handoff.",
+  "5139ae84b65aebb1": "Traspasar hilos largos",
+  "92a7db25ec12d55c": "claude codex handoff traspaso limpiar sesión nueva ventana contexto límite tokens"
 }

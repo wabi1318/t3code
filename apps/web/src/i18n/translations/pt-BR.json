@@ -23231,8 +23231,13 @@
   "2c32ea76d24fae44": "Você atingiu o limite de perfis",
   "d11b8a710e884b24": "Não foi possível remover o perfil. Tente novamente.",
   "45bbc136977bac28": "Quadro",
-  "2df5b258294d7324": "Esta thread foi passada adiante enquanto estava ociosa. O agente verá apenas a resposta da passagem.",
   "cce6abd97643121a": "Executa a skill handoff em uma thread do Claude ou do Codex não concluída logo antes de um cache de prompt de uma hora do Claude expirar, ou uma hora após o último turno nos demais casos (Codex, ou o cache de cinco minutos do Claude). Sua próxima mensagem então inicia uma nova sessão que vê apenas a resposta da passagem. Substitui a compactação antes de o cache expirar e não faz nada sem uma skill chamada handoff.",
   "c067d99d34d9762a": "Passar adiante threads ociosas",
-  "6008c6e7dfdec0e1": "claude codex handoff passagem limpar nova sessão ociosa cache prompt tokens"
+  "6008c6e7dfdec0e1": "claude codex handoff passagem limpar nova sessão ociosa cache prompt tokens",
+  "f7bb36bc65e253d6": "Esta thread foi passada adiante. O agente verá apenas a resposta da passagem.",
+  "bab67dc333fd4d7c": "Nunca",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "6a5c566392d8198e": "Executa a skill handoff em uma thread do Claude ou do Codex quando um turno termina com pelo menos esta quantidade de contexto. Sua próxima mensagem então inicia uma nova sessão que vê apenas a resposta da passagem. Se você mantiver a sessão atual, ela não será passada adiante novamente por causa do tamanho. Não faz nada sem uma skill chamada handoff.",
+  "5139ae84b65aebb1": "Passar adiante threads longas",
+  "92a7db25ec12d55c": "claude codex handoff passagem limpar nova sessão janela contexto limite tokens"
 }

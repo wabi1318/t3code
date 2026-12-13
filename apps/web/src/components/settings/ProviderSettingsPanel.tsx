@@ -113,7 +113,11 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
-import { CompactIdleThreadsRow, HandoffIdleThreadsRow } from "./SettingsPanels";
+import {
+  CompactIdleThreadsRow,
+  HandoffIdleThreadsRow,
+  HandoffLongThreadsRow,
+} from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1249,6 +1253,7 @@ export function EnvironmentProviderSettings({
         />
         <CompactIdleThreadsRow />
         <HandoffIdleThreadsRow />
+        <HandoffLongThreadsRow />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

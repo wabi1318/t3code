@@ -40,6 +40,7 @@ import * as IdleHandoffService from "./IdleHandoffService.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
+const SIZE_DELAY_MS = 10_000;
 const at = (offset = 0) => DateTime.makeUnsafe(NOW_MS + offset);
 const threadId = ThreadId.make("idle-thread");
 const runId = RunId.make("run-1");
@@ -439,6 +440,7 @@ describe("IdleCompactionService", () => {
 
 describe("idleHandoffWindow", () => {
   const HOUR_MS = 60 * MINUTE_MS;
+  const idleOnly = { handoffIdleThreads: true, handoffAtContextTokens: null };
   it.each([
     {
       name: "Claude's hour-long cache hands off just before it expires",
@@ -498,7 +500,7 @@ describe("idleHandoffWindow", () => {
           strength: "strong" as const,
         },
       }));
-    const result = idleHandoffWindow(data, NOW_MS);
+    const result = idleHandoffWindow(data, NOW_MS, idleOnly);
     expect(result === null ? null : { startMs: result.startMs, endMs: result.endMs }).toEqual(
       window,
     );
@@ -507,13 +509,13 @@ describe("idleHandoffWindow", () => {
   it("skips settled threads, its own handoff and side conversations, but not a typed $handoff", () => {
     const settled = records();
     settled.thread = { ...settled.thread, settledAt: at() };
-    expect(idleHandoffWindow(settled, NOW_MS)).toBeNull();
+    expect(idleHandoffWindow(settled, NOW_MS, idleOnly)).toBeNull();
     const handedOff = records();
     handedOff.messages = [idleHandoffMessage(handedOff.messages[0]!)];
-    expect(idleHandoffWindow(handedOff, NOW_MS)).toBeNull();
+    expect(idleHandoffWindow(handedOff, NOW_MS, idleOnly)).toBeNull();
     const typed = records();
     typed.messages = [{ ...typed.messages[0]!, text: IDLE_HANDOFF_TEXT }];
-    expect(idleHandoffWindow(typed, NOW_MS)?.runId).toBe(runId);
+    expect(idleHandoffWindow(typed, NOW_MS, idleOnly)?.runId).toBe(runId);
     // A schedule's side conversation ran in its own session, so the thread's own run decides.
     const side = records();
     const sideMessageId = MessageId.make("side-message");
@@ -535,7 +537,26 @@ describe("idleHandoffWindow", () => {
         scheduledTaskId: ScheduledTaskId.make("schedule"),
       },
     ];
-    expect(idleHandoffWindow(side, NOW_MS)?.runId).toBe(runId);
+    expect(idleHandoffWindow(side, NOW_MS, idleOnly)?.runId).toBe(runId);
+  });
+
+  it("hands off right after the turn from the token limit, but not after a compaction or before a child's result", () => {
+    const atLimit = { handoffIdleThreads: false, handoffAtContextTokens: 300_000 };
+    const reason = (data: IdleCompactionRecords) =>
+      idleHandoffWindow(data, NOW_MS, atLimit)?.reason ?? null;
+    const long = records({ usedTokens: 300_000 });
+    expect(idleHandoffWindow(long, NOW_MS, atLimit)).toMatchObject({
+      reason: "contextTokens",
+      startMs: NOW_MS + SIZE_DELAY_MS,
+    });
+    expect(reason(records({ usedTokens: 299_999 }))).toBeNull();
+    const compacted = records({ usedTokens: 300_000 });
+    compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
+    expect(reason(compacted)).toBeNull();
+    const child = (status: "running" | "completed") =>
+      ({ type: "subagent", origin: "app_owned", status }) as OrchestrationV2TurnItem;
+    expect(reason({ ...long, turnItems: [child("running")] })).toBeNull();
+    expect(reason({ ...long, turnItems: [child("completed")] })).toBe("contextTokens");
   });
 });
 
@@ -692,6 +713,30 @@ describe("IdleHandoffService", () => {
     },
     { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS },
     { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, off: true },
+    // An earlier handoff for idleness does not count against the one by size.
+    {
+      driver: "claudeAgent",
+      usage: { usedTokens: 300_000 },
+      dueMs: SIZE_DELAY_MS,
+      atTokens: 300_000,
+      earlierHandoff: `idle-handoff:${threadId}:${runId}`,
+    },
+    // The run's end queued a delegated child's result, which belongs to this session.
+    {
+      driver: "claudeAgent",
+      usage: { usedTokens: 300_000 },
+      dueMs: SIZE_DELAY_MS,
+      atTokens: 300_000,
+      queuedDuringDelay: true,
+    },
+    // Handed off by size once, so only the idle hour hands this session off again.
+    {
+      driver: "codex",
+      usage: { usedTokens: 300_000 },
+      dueMs: 60 * MINUTE_MS,
+      atTokens: 300_000,
+      earlierHandoff: `context-handoff:${threadId}:${providerThreadId}`,
+    },
     { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, noSkill: true },
     { driver: "claudeAgent", usage: {}, dueMs: 60 * MINUTE_MS, agentOnlySkill: true },
     // The server's own list offers `$handoff`, but the thread's workspace has not been scanned.
@@ -738,6 +783,7 @@ describe("IdleHandoffService", () => {
           },
         ] as unknown as ReadonlyArray<ServerProvider>;
         const dispatched: Array<{ readonly text: string; readonly createdBy: string }> = [];
+        let threadReads = 0;
         const streamDone = yield* Deferred.make<void>();
         const dependencies = Layer.mergeAll(
           Layer.mock(Orchestrator.OrchestratorV2)({
@@ -758,12 +804,41 @@ describe("IdleHandoffService", () => {
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThread: () => Effect.succeed(data.thread),
-            getThreadRecords: () => Effect.succeed(data),
+            getThreadRecords: (_threadId, _fields, filter) =>
+              Effect.sync(() => {
+                if (filter?.messageIds !== undefined) {
+                  const id = "earlierHandoff" in test ? MessageId.make(test.earlierHandoff) : null;
+                  return {
+                    ...data,
+                    messages:
+                      id !== null && filter.messageIds.includes(id)
+                        ? [{ ...idleHandoffMessage(data.messages[0]!), id }]
+                        : [],
+                  };
+                }
+                const run = data.runs[0]!;
+                if (filter?.latestRunLimit !== undefined) threadReads += 1;
+                return "queuedDuringDelay" in test && threadReads > 1
+                  ? {
+                      ...data,
+                      runs: [
+                        run,
+                        {
+                          ...run,
+                          id: RunId.make("queued-run"),
+                          ordinal: 2,
+                          status: "queued" as const,
+                        },
+                      ],
+                    }
+                  : data;
+              }),
           }),
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               ...DEFAULT_SERVER_SETTINGS,
               handoffIdleThreads: !("off" in test),
+              handoffAtContextTokens: "atTokens" in test ? test.atTokens : null,
             }),
           }),
           Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeedNone }),
@@ -780,16 +855,17 @@ describe("IdleHandoffService", () => {
           const service = yield* IdleHandoffService.make;
           yield* service.start();
           yield* Deferred.await(streamDone);
-          yield* TestClock.adjust(test.dueMs - MINUTE_MS);
+          yield* TestClock.adjust(test.dueMs - 1);
           sent.push(dispatched.length);
-          yield* TestClock.adjust(MINUTE_MS);
+          yield* TestClock.adjust(1);
           sent.push(dispatched.length);
         }).pipe(Effect.provide(dependencies));
         const skipped =
           "off" in test ||
           "noSkill" in test ||
           "agentOnlySkill" in test ||
-          "workspaceUnknown" in test;
+          "workspaceUnknown" in test ||
+          "queuedDuringDelay" in test;
         expect(sent).toEqual(skipped ? [0, 0] : [0, 1]);
         if (!skipped) expect(dispatched).toEqual([{ text: IDLE_HANDOFF_TEXT, createdBy: "agent" }]);
       }),

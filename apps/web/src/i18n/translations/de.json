@@ -23290,8 +23290,13 @@
   "2c32ea76d24fae44": "Du hast das Profillimit erreicht",
   "d11b8a710e884b24": "Das Profil konnte nicht entfernt werden. Versuch es erneut.",
   "45bbc136977bac28": "Board",
-  "2df5b258294d7324": "Dieser Thread wurde im Leerlauf übergeben. Der Agent sieht nur die Antwort der Übergabe.",
   "cce6abd97643121a": "Führt in einem nicht abgeschlossenen Claude- oder Codex-Thread den Skill handoff aus, kurz bevor ein einstündiger Prompt-Cache von Claude abläuft, sonst eine Stunde nach dem letzten Turn (Codex oder der fünfminütige Cache von Claude). Deine nächste Nachricht startet dann eine neue Sitzung, die nur die Antwort der Übergabe sieht. Ersetzt das Komprimieren vor Ablauf des Caches und bewirkt ohne einen Skill namens handoff nichts.",
   "c067d99d34d9762a": "Inaktive Threads übergeben",
-  "6008c6e7dfdec0e1": "claude codex handoff übergabe leeren neue sitzung inaktiv prompt cache tokens"
+  "6008c6e7dfdec0e1": "claude codex handoff übergabe leeren neue sitzung inaktiv prompt cache tokens",
+  "f7bb36bc65e253d6": "Dieser Thread wurde übergeben. Der Agent sieht nur die Antwort der Übergabe.",
+  "bab67dc333fd4d7c": "Nie",
+  "c777dcec7fc957e8": [["tokens"], " Tokens"],
+  "6a5c566392d8198e": "Führt in einem Claude- oder Codex-Thread den Skill handoff aus, sobald ein Turn mit mindestens so viel Kontext endet. Deine nächste Nachricht startet dann eine neue Sitzung, die nur die Antwort der Übergabe sieht. Wenn du stattdessen die aktuelle Sitzung behältst, wird sie nicht noch einmal wegen ihrer Größe übergeben. Bewirkt ohne einen Skill namens handoff nichts.",
+  "5139ae84b65aebb1": "Lange Threads übergeben",
+  "92a7db25ec12d55c": "claude codex handoff übergabe leeren neue sitzung kontextfenster limit tokens"
 }

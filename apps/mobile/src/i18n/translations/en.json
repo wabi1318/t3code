@@ -13691,5 +13691,5 @@
   "3b4425712658dc07": "Allow T3 Code to add photos in Settings.",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
   "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
-  "a028f422b95b3387": "This thread was handed off while idle. Your next message starts a fresh session that sees only the handoff's reply."
+  "61967bb70ee4ad5f": "This thread was handed off. Your next message starts a fresh session that sees only the handoff's reply."
 }

@@ -21,11 +21,7 @@ export function freshSessionBannerItem(
     title: resolve(msg("Your next message starts a fresh session")),
     description:
       reason === "idleHandoff"
-        ? resolve(
-            msg(
-              "This thread was handed off while idle. The agent will see only the handoff's reply.",
-            ),
-          )
+        ? resolve(msg("This thread was handed off. The agent will see only the handoff's reply."))
         : resolve(msg("The agent won't see earlier messages in this thread.")),
     dismissLabel: resolve(msg("Keep the current session")),
     onDismiss: onUndo,
