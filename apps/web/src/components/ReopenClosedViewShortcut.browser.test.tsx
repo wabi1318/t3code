@@ -285,6 +285,15 @@ describe("root reopen shortcut", () => {
     });
   });
 
+  it("forwards thread.copyReference to the desktop preview bridge", async () => {
+    setup();
+    await using _view = await renderShortcut();
+
+    expect(state.setShortcuts).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ command: "thread.copyReference" })]),
+    );
+  });
+
   it("forwards address-bar focus, zoom, page find, and panel new and close from a focused desktop page", async () => {
     setup();
     await using _shortcut = await renderShortcut();

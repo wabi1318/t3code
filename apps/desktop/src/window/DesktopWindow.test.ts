@@ -116,6 +116,7 @@ function makeFakeBrowserWindow() {
   const window = {
     close: vi.fn(),
     focus: vi.fn(),
+    getBackgroundColor: vi.fn(() => "#000000"),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     isDestroyed: vi.fn(() => false),
@@ -295,6 +296,7 @@ function layerTest(input: {
     setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
     setWslDistro: () => Effect.die("unexpected WSL distro change"),
     setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
+    setCustomFrontend: () => Effect.die("unexpected custom frontend change"),
     setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
     applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
     applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
@@ -370,6 +372,7 @@ function layerTest(input: {
             }),
           openSystemSettings: () => Effect.succeed(true),
           copyText: input.onCopyText ?? (() => Effect.void),
+          showItemInFolder: () => Effect.void,
         } satisfies ElectronShell.ElectronShell["Service"]),
         layerElectronTheme,
         layerElectronWindow,
@@ -722,6 +725,17 @@ describe("DesktopWindow", () => {
           assert.equal(yield* Ref.get(createCount), 4);
           assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), nextReplacement.window);
           assert.isUndefined(createdWindowOptions[3]?.webPreferences?.additionalArguments);
+
+          // A thread pop-out closes with the window that draws it, not with another window.
+          const destroyPopout = vi.fn();
+          main.webContentsListeners.get("did-create-window")?.(
+            Object.assign(makeFakeBrowserWindow().window, { destroy: destroyPopout }),
+            { frameName: "t3-thread-popout:main" },
+          );
+          additional.windowListeners.get("closed")?.();
+          assert.equal(destroyPopout.mock.calls.length, 0);
+          main.windowListeners.get("closed")?.();
+          assert.equal(destroyPopout.mock.calls.length, 1);
         }).pipe(Effect.provide(layer));
       }),
   );
@@ -1051,6 +1065,17 @@ describe("DesktopWindow", () => {
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(openedExternalUrls, ["https://example.com/docs"]);
+
+        // A thread pop-out needs a ticket for its exact name, and a ticket buys one window.
+        const popout = {
+          url: "about:blank",
+          frameName: "t3-thread-popout:1",
+        } as Electron.HandlerDetails;
+        assert.deepEqual(openHandler(popout), { action: "deny" });
+        yield* desktopWindow.allowThreadPopout("t3-thread-popout:1");
+        assert.deepEqual(openHandler({ ...popout, frameName: "other" }), { action: "deny" });
+        assert.strictEqual(openHandler(popout).action, "allow");
+        assert.deepEqual(openHandler(popout), { action: "deny" });
 
         const answerPermission = vi.mocked(
           fakeWindow.window.webContents.session.setPermissionRequestHandler,

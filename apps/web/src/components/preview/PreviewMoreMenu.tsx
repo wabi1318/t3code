@@ -31,7 +31,6 @@ const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
 
 export interface PreviewMoreMenuActions {
   readonly hardReload: () => void;
-  readonly findInPage?: () => void;
   readonly setColorScheme: (colorScheme: DesktopPreviewColorScheme) => void;
   readonly zoomIn: () => void;
   readonly zoomOut: () => void;

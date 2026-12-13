@@ -88,9 +88,10 @@ export function BrowserSurfaceSlot(props: {
     observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);
     panel?.addEventListener("transitionend", update);
-    sheet?.addEventListener("transitionend", update);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    // A sheet slides in with a transform, which moves the slot without resizing anything.
+    sheet?.addEventListener("transitionend", update);
     return () => {
       stopObserving();
       panel?.removeEventListener("transitionend", update);

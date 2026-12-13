@@ -1,21 +1,25 @@
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { render } from "../../test/render";
-import { createElement } from "react";
 
-import { subscribeBrowserFind } from "../browser/browserFind";
 import { subscribePreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
+import * as chatThreadActions from "../lib/chatThreadActions";
 import { isMacPlatform } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { primaryServerKeybindingsAtom } from "../state/server";
 import * as session from "../state/session";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { installChatRouteCommands } from "./chatRouteCommands";
 
 vi.mock(import("../state/session"), { spy: true });
+vi.mock(import("../lib/chatThreadActions"), { spy: true });
 
 type Match = {
   readonly routeId: string;
   readonly pathname: string;
-  readonly params?: { readonly environmentId: string; readonly threadId: string };
+  readonly params?:
+    | { readonly environmentId: string; readonly threadId: string }
+    | { readonly draftId: string };
 };
 
 function routerAt(matches: Match[]) {
@@ -58,49 +62,6 @@ function selectThread(threadKey: string) {
 }
 
 describe("chat route commands", () => {
-  it("opens find in the focused native browser and leaves streamed tabs alone", async () => {
-    const { router } = routerAt(CHAT);
-    using scope = vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
-    using stack = new DisposableStack();
-    stack.defer(installChatRouteCommands(router));
-    let opened = 0;
-    stack.defer(subscribeBrowserFind("native-tab", () => opened++));
-    await using screen = await render(
-      createElement(
-        "section",
-        {
-          "data-preview-panel-mode": "embedded",
-          "data-browser-find-tab": "native-tab",
-          "data-browser-find-environment": "local",
-        },
-        createElement("input", { "aria-label": "Browser URL" }),
-      ),
-    );
-    const input = screen.getByRole("textbox", { name: "Browser URL" }).element();
-    input.focus();
-    const pressFind = () => {
-      const event = new KeyboardEvent("keydown", {
-        key: "f",
-        metaKey: /Mac/u.test(navigator.platform),
-        ctrlKey: !/Mac/u.test(navigator.platform),
-        bubbles: true,
-        cancelable: true,
-      });
-      input.dispatchEvent(event);
-      return event;
-    };
-    expect(pressFind().defaultPrevented).toBe(true);
-    expect(opened).toBe(1);
-    input.parentElement!.removeAttribute("data-browser-find-tab");
-    expect(pressFind().defaultPrevented).toBe(false);
-    expect(opened).toBe(1);
-    // Without the right to operate the tab's preview, the key is left alone.
-    input.parentElement!.setAttribute("data-browser-find-tab", "native-tab");
-    scope.mockReturnValue(false);
-    expect(pressFind().defaultPrevented).toBe(false);
-    expect(opened).toBe(1);
-  });
-
   it("stays out of the way off the chat route and under modal pages", () => {
     const { router, navigate } = routerAt([{ routeId: "__root__", pathname: "/pair" }]);
     using stack = new DisposableStack();
@@ -183,5 +144,40 @@ describe("chat route commands", () => {
 
     expect(pressMod("f").defaultPrevented).toBe(true);
     expect(actions).toEqual(["find"]);
+  });
+
+  it("runs New Local bindings conditioned on draftThreadRoute only on a draft", () => {
+    const { router, navigate } = routerAt([
+      ...CHAT,
+      { routeId: "/_chat/draft/$draftId", pathname: "/draft/d1", params: { draftId: "d1" } },
+    ]);
+    const keybindings = compileResolvedKeybindingsConfig([
+      { key: "mod+j", command: "chat.newLocal", when: "draftThreadRoute" },
+    ]);
+    const get = appAtomRegistry.get.bind(appAtomRegistry);
+    using _keybindings = vi
+      .spyOn(appAtomRegistry, "get")
+      .mockImplementation(((atom: Parameters<typeof get>[0]) =>
+        atom === primaryServerKeybindingsAtom ? keybindings : get(atom)) as typeof get);
+    using startNewThread = vi
+      .spyOn(chatThreadActions, "startNewThreadFromContext")
+      .mockResolvedValue(true);
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    expect(pressMod("j").defaultPrevented).toBe(true);
+    expect(startNewThread).toHaveBeenCalledOnce();
+
+    navigate([
+      ...CHAT,
+      {
+        routeId: "/_chat/$environmentId/$threadId",
+        pathname: "/local/thread-1",
+        params: { environmentId: "local", threadId: "thread-1" },
+      },
+    ]);
+    expect(pressMod("j").defaultPrevented).toBe(false);
+    expect(startNewThread).toHaveBeenCalledOnce();
   });
 });
