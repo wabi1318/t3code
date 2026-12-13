@@ -314,9 +314,10 @@ export const make = Effect.gen(function* () {
 
   const broker = new DesktopAppActivationBroker({
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    // Only main's renderer takes requests, so an open additional window cannot stand in for it.
     activate: () => {
       void runPromise(
-        desktopWindow.activate.pipe(
+        desktopWindow.activateMain.pipe(
           Effect.catchCause((cause) => logWarning("failed to focus the desktop window", { cause })),
         ),
       );

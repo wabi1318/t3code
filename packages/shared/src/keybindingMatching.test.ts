@@ -82,4 +82,19 @@ describe("matchesKeybindingShortcut", () => {
     expect(matchesKeybindingShortcut(altGraph, ctrlAltEuro, "Win32")).toBe(false);
     expect(matchesKeybindingShortcut(altGraph, ctrlAltEuro, "MacIntel")).toBe(true);
   });
+
+  it("matches the digit under an Option bracket on macOS, but keeps an Alt bracket elsewhere", () => {
+    const alt = (key: string) => ({ ...shortcut(key), altKey: true });
+    const optionBracket = event("[", { code: "Digit8", ctrlKey: true, altKey: true });
+    expect(
+      matchesKeybindingShortcut(optionBracket, { ...alt("8"), ctrlKey: true }, "MacIntel"),
+    ).toBe(true);
+    const optionLetter = event("a", { code: "Digit2", altKey: true });
+    expect(matchesKeybindingShortcut(optionLetter, alt("2"), "MacIntel")).toBe(false);
+
+    // Programmer Dvorak types "[" on Digit2; left Alt off macOS does not change the character.
+    const altBracket = event("[", { code: "Digit2", altKey: true });
+    expect(matchesKeybindingShortcut(altBracket, alt("["), "Win32")).toBe(true);
+    expect(matchesKeybindingShortcut(altBracket, alt("2"), "Win32")).toBe(false);
+  });
 });

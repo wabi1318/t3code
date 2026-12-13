@@ -43,7 +43,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { ADDITIONAL_WINDOW_ARGUMENT, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -65,12 +65,14 @@ const environmentInput = {
   runningUnderArm64Translation: false,
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
+let fakeWebContentsId = 0;
+
 function makeFakeBrowserWindow() {
   const windowListeners = new Map<string, (...args: readonly unknown[]) => void>();
   const webContentsListeners = new Map<string, (...args: readonly unknown[]) => void>();
   let zoomLevel = 0;
   const webContents = {
-    id: 1,
+    id: ++fakeWebContentsId,
     session: {
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
@@ -231,9 +233,13 @@ const desktopWindowBoundsEquivalence = Schema.toEquivalence(
 
 function layerTest(input: {
   readonly window: Electron.BrowserWindow;
+  /** Returned by the second and later window creations, in order. */
+  readonly laterWindows?: readonly Electron.BrowserWindow[];
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly createdWindowOptions?: Electron.BrowserWindowConstructorOptions[];
+  /** Whether each created window was registered to run the app renderer. */
+  readonly createdAsApp?: boolean[];
   readonly desktopSettings?: DesktopAppSettings.DesktopSettings;
   readonly mainWindowBoundsUpdates?: DesktopAppSettings.DesktopWindowBounds[];
   readonly mainWindowMaximizedUpdates?: boolean[];
@@ -249,6 +255,8 @@ function layerTest(input: {
   readonly previewZoomReapplies?: number[];
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
   readonly focusedWindow?: Electron.BrowserWindow;
+  /** What ElectronWindow picks for app commands; its own tests cover how it picks. */
+  readonly focusedAppWindow?: Electron.BrowserWindow;
   readonly fallbackWindow?: Electron.BrowserWindow;
   readonly platform?: NodeJS.Platform;
   readonly appearanceWindows?: ReadonlyArray<{
@@ -295,14 +303,15 @@ function layerTest(input: {
   } satisfies DesktopAppSettings.DesktopAppSettings["Service"]);
 
   const layerElectronWindow = Layer.succeed(ElectronWindow.ElectronWindow, {
-    create: (options) =>
-      Effect.sync(() => {
+    create: (options, behavior) =>
+      Effect.gen(function* () {
         input.createdWindowOptions?.push(options);
-      }).pipe(
-        Effect.andThen(Ref.update(input.createCount, (count) => count + 1)),
-        Effect.andThen(input.onWindowCreate ?? Effect.void),
-        Effect.as(input.window),
-      ),
+        input.createdAsApp?.push(behavior?.app === true);
+        const index = yield* Ref.getAndUpdate(input.createCount, (count) => count + 1);
+        yield* input.onWindowCreate ?? Effect.void;
+        return index === 0 ? input.window : (input.laterWindows?.[index - 1] ?? input.window);
+      }),
+    appWindowFor: () => Effect.succeedNone,
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
       Effect.map(Option.orElse(() => Option.fromNullishOr(input.fallbackWindow ?? null))),
@@ -311,10 +320,15 @@ function layerTest(input: {
       input.focusedWindow === undefined
         ? Ref.get(input.mainWindow)
         : Effect.succeedSome(input.focusedWindow),
+    focusedAppWindow:
+      input.focusedAppWindow === undefined
+        ? Ref.get(input.mainWindow)
+        : Effect.succeedSome(input.focusedAppWindow),
     setMain: (window) => Ref.set(input.mainWindow, Option.some(window)),
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
+    sendToOtherAppWindows: () => Effect.void,
     sendAll: () => Effect.void,
     destroyAll: input.destroyAll ?? Effect.void,
     syncAllAppearance: (sync) =>
@@ -643,6 +657,124 @@ describe("DesktopWindow", () => {
         assert.equal(popup.reload.mock.calls.length, 0);
         assert.equal(popup.reloadIgnoringCache.mock.calls.length, 0);
         assert.equal(popup.toggleDevTools.mock.calls.length, 0);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "opens additional windows beside main and gives the main role back once it closes",
+    () =>
+      Effect.gen(function* () {
+        const main = makeFakeBrowserWindow();
+        const additional = makeFakeBrowserWindow();
+        const replacement = makeFakeBrowserWindow();
+        const nextReplacement = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+        const previewHosts: Electron.BrowserWindow[] = [];
+        const layer = layerTest({
+          window: main.window,
+          laterWindows: [additional.window, replacement.window, nextReplacement.window],
+          createCount,
+          mainWindow,
+          fallbackWindow: additional.window,
+          createdWindowOptions,
+          setPreviewMainWindow: (window) =>
+            Effect.sync(() => {
+              previewHosts.push(window);
+            }),
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          yield* desktopWindow.openNewWindow;
+
+          assert.equal(yield* Ref.get(createCount), 2);
+          assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), main.window);
+          assert.deepEqual(previewHosts, [main.window]);
+          assert.isUndefined(createdWindowOptions[0]?.webPreferences?.additionalArguments);
+          assert.deepEqual(createdWindowOptions[1]?.webPreferences?.additionalArguments, [
+            ADDITIONAL_WINDOW_ARGUMENT,
+          ]);
+          assert.isUndefined(createdWindowOptions[0]?.webPreferences?.zoomMode);
+          assert.equal(createdWindowOptions[1]?.webPreferences?.zoomMode, "isolated");
+          assert.include(createdWindowOptions[1], { x: 28, y: 28, width: 1100, height: 780 });
+          assert.isTrue(main.windowListeners.has("resize"));
+          assert.isFalse(additional.windowListeners.has("resize"));
+          // The windows share one session, whose single header listener covers both.
+          const headerListeners = (window: Electron.BrowserWindow) =>
+            vi.mocked(window.webContents.session.webRequest.onBeforeSendHeaders).mock.calls.length;
+          assert.deepEqual([main.window, additional.window].map(headerListeners), [1, 0]);
+
+          // A dock click shows the open additional window; CLI requests and web links need main.
+          yield* Ref.set(mainWindow, Option.none());
+          yield* desktopWindow.activate;
+          assert.equal(yield* Ref.get(createCount), 2);
+          yield* desktopWindow.activateMain;
+
+          assert.equal(yield* Ref.get(createCount), 3);
+          assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), replacement.window);
+          assert.deepEqual(previewHosts, [main.window, replacement.window]);
+          assert.isUndefined(createdWindowOptions[2]?.webPreferences?.additionalArguments);
+
+          yield* Ref.set(mainWindow, Option.none());
+          yield* desktopWindow.openNewWindow;
+
+          assert.equal(yield* Ref.get(createCount), 4);
+          assert.strictEqual(Option.getOrNull(yield* Ref.get(mainWindow)), nextReplacement.window);
+          assert.isUndefined(createdWindowOptions[3]?.webPreferences?.additionalArguments);
+
+          // A thread pop-out closes with the window that draws it, not with another window.
+          const destroyPopout = vi.fn();
+          main.webContentsListeners.get("did-create-window")?.(
+            Object.assign(makeFakeBrowserWindow().window, { destroy: destroyPopout }),
+            { frameName: "t3-thread-popout:main" },
+          );
+          additional.windowListeners.get("closed")?.();
+          assert.equal(destroyPopout.mock.calls.length, 0);
+          main.windowListeners.get("closed")?.();
+          assert.equal(destroyPopout.mock.calls.length, 1);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("zooms, reloads and pastes as text in the focused additional window", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const additional = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdAsApp: boolean[] = [];
+      const layer = layerTest({
+        window: main.window,
+        laterWindows: [additional.window],
+        createCount,
+        mainWindow,
+        focusedAppWindow: additional.window,
+        createdAsApp,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        yield* desktopWindow.openNewWindow;
+        // ElectronWindow only picks windows registered as app windows for these commands.
+        assert.deepEqual(createdAsApp, [true, true]);
+
+        yield* desktopWindow.zoomMain("in");
+        yield* desktopWindow.runMainContentsCommand("reload");
+        yield* desktopWindow.dispatchMenuAction("paste-as-text", { reveal: false });
+
+        assert.deepEqual(
+          additional.setZoomLevel.mock.calls.map(([level]) => level),
+          [0.5],
+        );
+        assert.equal(additional.reload.mock.calls.length, 1);
+        assert.equal(main.reload.mock.calls.length, 0);
+        assert.deepEqual(additional.send.mock.calls, [["desktop:menu-action", "paste-as-text"]]);
+        assert.equal(main.send.mock.calls.length, 0);
       }).pipe(Effect.provide(layer));
     }),
   );

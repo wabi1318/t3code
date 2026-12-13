@@ -113,16 +113,29 @@ export class ElectronWindow extends Context.Service<
     /** Auxiliary windows are never returned as the main-or-first fallback. */
     readonly create: (
       options: Electron.BrowserWindowConstructorOptions,
-      behavior?: { readonly auxiliary?: boolean },
+      behavior?: { readonly auxiliary?: boolean; readonly app?: boolean },
     ) => Effect.Effect<Electron.BrowserWindow, ElectronWindowCreateError>;
+    /** Only windows created with `app` run the app renderer; guests and popups never match. */
+    readonly appWindowFor: (
+      webContentsId: number,
+    ) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly main: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly currentMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    /**
+     * The focused app window, else the last one focused, else main, else any app window; popups
+     * and guests never qualify.
+     */
+    readonly focusedAppWindow: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setMain: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly clearMain: (window: Option.Option<Electron.BrowserWindow>) => Effect.Effect<void>;
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
+    readonly sendToOtherAppWindows: (
+      senderWebContentsId: number,
+      channel: string,
+    ) => Effect.Effect<void>;
     readonly destroyAll: Effect.Effect<void>;
     readonly syncAllAppearance: <E, R>(
       sync: (
@@ -149,6 +162,8 @@ export const make = Effect.gen(function* () {
   const mainWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
   const titleBarOverlayWindows = new WeakSet<Electron.BrowserWindow>();
+  const appWindows = new WeakSet<Electron.BrowserWindow>();
+  let lastFocusedAppWindow: Electron.BrowserWindow | null = null;
 
   const listWindows = Effect.try({
     try: () => Electron.BrowserWindow.getAllWindows(),
@@ -198,22 +213,46 @@ export const make = Effect.gen(function* () {
     return first;
   });
 
+  const focusedWindow = Effect.try({
+    try: () => Option.fromNullishOr(Electron.BrowserWindow.getFocusedWindow() ?? null),
+    catch: (cause) =>
+      new ElectronWindowOperationError({
+        operation: "get-focused-window",
+        platform,
+        windowId: null,
+        channel: null,
+        cause,
+      }),
+  }).pipe(Effect.orDie);
+
   const focusedMainOrFirst = Effect.gen(function* () {
-    const focused = yield* Effect.try({
-      try: () => Option.fromNullishOr(Electron.BrowserWindow.getFocusedWindow() ?? null),
-      catch: (cause) =>
-        new ElectronWindowOperationError({
-          operation: "get-focused-window",
-          platform,
-          windowId: null,
-          channel: null,
-          cause,
-        }),
-    }).pipe(Effect.orDie);
+    const focused = yield* focusedWindow;
     if (Option.isSome(focused) && !(yield* isWindowDestroyed(focused.value))) {
       return focused;
     }
     return yield* currentMainOrFirst;
+  });
+
+  const focusedAppWindow = Effect.gen(function* () {
+    const focused = yield* focusedWindow;
+    if (
+      Option.isSome(focused) &&
+      appWindows.has(focused.value) &&
+      !(yield* isWindowDestroyed(focused.value))
+    ) {
+      return focused;
+    }
+    if (lastFocusedAppWindow !== null && !(yield* isWindowDestroyed(lastFocusedAppWindow))) {
+      return Option.some(lastFocusedAppWindow);
+    }
+    const main = yield* liveMain;
+    if (Option.isSome(main)) return main;
+    for (const window of yield* listWindows) {
+      if (appWindows.has(window) && !(yield* isWindowDestroyed(window))) {
+        return Option.some(window);
+      }
+    }
+    return Option.none<Electron.BrowserWindow>();
   });
 
   return ElectronWindow.of({
@@ -248,14 +287,28 @@ export const make = Effect.gen(function* () {
           if (options.titleBarOverlay !== undefined && options.titleBarOverlay !== false) {
             titleBarOverlayWindows.add(window);
           }
+          if (behavior?.app === true) {
+            appWindows.add(window);
+            window.on("focus", () => {
+              lastFocusedAppWindow = window;
+            });
+          }
           return window;
         },
         catch: (cause) => new ElectronWindowCreateError({ options: diagnosticOptions, cause }),
       });
     }),
+    appWindowFor: Effect.fn("ElectronWindow.appWindowFor")(function* (webContentsId) {
+      for (const window of yield* listWindows) {
+        if (!appWindows.has(window) || (yield* isWindowDestroyed(window))) continue;
+        if (window.webContents.id === webContentsId) return Option.some(window);
+      }
+      return Option.none<Electron.BrowserWindow>();
+    }),
     main: liveMain,
     currentMainOrFirst,
     focusedMainOrFirst,
+    focusedAppWindow,
     setMain: Effect.fn("ElectronWindow.setMain")(function (window) {
       return Ref.set(mainWindowRef, Option.some(window));
     }),
@@ -345,6 +398,25 @@ export const make = Effect.gen(function* () {
           }),
       }).pipe(Effect.orDie);
     }),
+    sendToOtherAppWindows: Effect.fn("ElectronWindow.sendToOtherAppWindows")(
+      function* (senderWebContentsId, channel) {
+        for (const window of yield* listWindows) {
+          if (!appWindows.has(window) || (yield* isWindowDestroyed(window))) continue;
+          if (window.webContents.id === senderWebContentsId) continue;
+          yield* Effect.try({
+            try: () => window.webContents.send(channel),
+            catch: (cause) =>
+              new ElectronWindowOperationError({
+                operation: "send-window-message",
+                platform,
+                windowId: window.id,
+                channel,
+                cause,
+              }),
+          }).pipe(Effect.orDie);
+        }
+      },
+    ),
     sendAll:
       /* Window broadcasts run for streamed updates; avoid a span per broadcast. */
       Effect.fnUntraced(function* (channel, ...args) {

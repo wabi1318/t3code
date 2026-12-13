@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 
 import { isElectron } from "./env";
+import { randomUUID } from "./lib/utils";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 
 export interface ThreadPopout {
@@ -32,8 +33,8 @@ export const useThreadPopoutStore = create<{ readonly popouts: ReadonlyArray<Thr
 export const threadPopoutsSupported = isElectron;
 
 // `window.open` reuses a window that has the same name, and a closing window keeps its name for a
-// moment. A fresh name for each pop-out always makes a new window.
-let openedPopouts = 0;
+// moment. A fresh name for each pop-out always makes a new window. The desktop app finds pop-outs
+// by name across all of its windows, so a per-page counter would repeat.
 
 function findThreadPopout(threadRef: ScopedThreadRef): ThreadPopout | undefined {
   const key = scopedThreadKey(threadRef);
@@ -184,8 +185,7 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<void
   };
   cancelPendingOpens.add(cancel);
   try {
-    openedPopouts += 1;
-    const name = `t3-thread-popout:${openedPopouts}`;
+    const name = `t3-thread-popout:${randomUUID()}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return;
     const child = window.open("about:blank", name, "popup");

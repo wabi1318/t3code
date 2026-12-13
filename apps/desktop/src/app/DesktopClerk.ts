@@ -203,10 +203,11 @@ export const make = Effect.gen(function* () {
         if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
         void runPromise(
           Effect.gen(function* () {
-            const mainWindow = yield* electronWindow.currentMainOrFirst;
-            if (Option.isNone(mainWindow)) return;
-            yield* Effect.promise(() => mainWindow.value.loadURL(destination));
-            yield* electronWindow.reveal(mainWindow.value);
+            // The browser has focus now, so this is the app window the user started from.
+            const window = yield* electronWindow.focusedAppWindow;
+            if (Option.isNone(window)) return;
+            yield* Effect.promise(() => window.value.loadURL(destination));
+            yield* electronWindow.reveal(window.value);
           }).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not return to provider setup", cause),

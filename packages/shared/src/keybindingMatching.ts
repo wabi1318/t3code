@@ -218,6 +218,13 @@ export function createKeybindingShortcutMatcher(
             isMac && event.altKey ? keyboardLayoutMap : undefined,
             allowDottedIFallback,
           );
+  // Option types a bracket on a digit key on German and Nordic Macs; the digit still matches.
+  // Other characters on a digit key already resolve to the digit or keep their own letter.
+  const digitKey = event.code?.startsWith("Digit")
+    ? EVENT_CODE_SHORTCUT_KEYS[event.code]
+    : undefined;
+  const typesBracket = keys.has("[") || keys.has("]");
+  if (isMac && event.altKey && typesBracket && digitKey) keys.add(digitKey);
   return {
     keys,
     matches: (shortcut) =>

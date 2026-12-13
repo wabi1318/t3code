@@ -3,22 +3,26 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ManagedPolicyLimits } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
+import * as Duration from "effect/Duration";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
 
-const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
+const { focusedWebContents, focusedWindow, ownerWindow } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
+  focusedWindow: vi.fn(),
   ownerWindow: vi.fn(),
 }));
 vi.mock("electron", () => ({
   webContents: { getFocusedWebContents: focusedWebContents },
-  BrowserWindow: { fromWebContents: ownerWindow },
+  BrowserWindow: { fromWebContents: ownerWindow, getFocusedWindow: focusedWindow },
 }));
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
@@ -34,6 +38,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
+  claimNotification,
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
   pickFolder,
@@ -270,6 +275,7 @@ describe("installRelayTelemetryEnabled", () => {
     env: NodeJS.ProcessEnv,
     policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
     loginShellEnv: NodeJS.ProcessEnv = {},
+    shellAnswered = true,
   ) =>
     Effect.gen(function* () {
       const listeners = new Map<string, DesktopIpc.DesktopIpcSyncListener>();
@@ -292,6 +298,7 @@ describe("installRelayTelemetryEnabled", () => {
           awaitDiscovery: Effect.succeed(true),
           awaitUserShellDiscovery: Effect.succeed(true),
           discoveryFinished: Effect.sync(() => discoveryFinished),
+          environmentDiscovered: Effect.sync(() => discoveryFinished && shellAnswered),
           updates: Stream.empty,
         }),
         Effect.provide(
@@ -305,19 +312,34 @@ describe("installRelayTelemetryEnabled", () => {
       return { beforeDiscovery, afterDiscovery: ask() };
     }).pipe(Effect.scoped);
 
-  it.effect("reads the desktop host opt-out before returning the renderer policy", () =>
+  it.effect("waits for the current shell preference before returning the renderer policy", () =>
     Effect.gen(function* () {
       assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "false" }), {
-        beforeDiscovery: false,
+        beforeDiscovery: null,
         afterDiscovery: false,
       });
-      // Undecided until the login shell is read, so the renderer asks again instead of opting out.
+      for (const preference of ["true", "false", undefined]) {
+        for (const cached of ["true", "false"]) {
+          assert.deepEqual(
+            yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: cached }, undefined, {
+              T3CODE_TELEMETRY_ENABLED: preference,
+            }),
+            { beforeDiscovery: null, afterDiscovery: preference === "true" },
+          );
+        }
+      }
+      // Unset stays off. The renderer asks again until the login shell is read, in case it opts in.
       assert.deepEqual(yield* relayTelemetryEnabled({}), {
         beforeDiscovery: null,
-        afterDiscovery: true,
+        afterDiscovery: false,
       });
       assert.deepEqual(
-        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "false" }),
+        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "true" }),
+        { beforeDiscovery: null, afterDiscovery: true },
+      );
+      // Retries that run out leave only the cached preference, which is not current consent.
+      assert.deepEqual(
+        yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined, {}, false),
         { beforeDiscovery: null, afterDiscovery: false },
       );
     }),
@@ -334,7 +356,10 @@ describe("installRelayTelemetryEnabled", () => {
         return (yield* relayTelemetryEnabled(...args)).afterDiscovery;
       };
       assert.isFalse(yield* after({}, policy({ telemetry: false })));
-      assert.isTrue(yield* after({}, policy({ webhookTasks: false })));
+      assert.isFalse(yield* after({}, policy({ webhookTasks: false })));
+      assert.isTrue(
+        yield* after({ T3CODE_TELEMETRY_ENABLED: "true" }, policy({ webhookTasks: false })),
+      );
       // A policy that cannot be read fails closed.
       assert.isFalse(
         yield* after({}, new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" })),
@@ -343,8 +368,51 @@ describe("installRelayTelemetryEnabled", () => {
   );
 });
 
+describe("claimNotification", () => {
+  it.effect("gives each update to one window that saw it, preferring the focused one", () => {
+    const appWindow = (id: number) =>
+      ({ webContents: { id }, isDestroyed: () => false }) as unknown as Electron.BrowserWindow;
+    const main = appWindow(1);
+    const additional = appWindow(3);
+    focusedWindow.mockReturnValue(null);
+    const claim = (key: string, sender: number) =>
+      claimNotification.handler(key, { sender: { id: sender } });
+    return Effect.gen(function* () {
+      // In the background, main presents at once.
+      assert.isTrue(yield* claim("background", 1));
+      assert.isFalse(yield* claim("background", 3));
+
+      // Main waits for the focused window, which presents, and focus moving later changes nothing.
+      focusedWindow.mockReturnValue(additional);
+      const fromMain = yield* Effect.forkChild(claim("focused", 1));
+      assert.isTrue(yield* claim("focused", 3));
+      focusedWindow.mockReturnValue(main);
+      yield* TestClock.adjust(Duration.millis(250));
+      assert.isFalse(yield* Fiber.join(fromMain));
+
+      // A focused window that never saw the update leaves it to the window that did.
+      focusedWindow.mockReturnValue(additional);
+      const unseen = yield* Effect.forkChild(claim("unseen", 1));
+      yield* TestClock.adjust(Duration.millis(250));
+      assert.isTrue(yield* Fiber.join(unseen));
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ElectronWindow.ElectronWindow)({
+          main: Effect.succeedSome(main),
+          appWindowFor: (id) =>
+            Effect.succeed(
+              Option.fromNullishOr(
+                [main, additional].find((window) => window.webContents.id === id) ?? null,
+              ),
+            ),
+        }),
+      ),
+    );
+  });
+});
+
 describe("readMedia", () => {
-  it.effect("reads http(s) media only for the main window", () =>
+  it.effect("reads http(s) media only for app window renderers", () =>
     Effect.gen(function* () {
       const mib = new Uint8Array(1024 * 1024);
       const fetch = vi.fn(async (url: string) => {
@@ -357,22 +425,33 @@ describe("readMedia", () => {
         });
         return new Response(huge);
       });
-      const main = {
-        webContents: { id: 1, session: { fetch } },
-      } as unknown as Electron.BrowserWindow;
+      // Renderer 2 belongs to no app window, like a preview guest.
+      const appWindows = [1, 3].map(
+        (id) => ({ webContents: { id, session: { fetch } } }) as unknown as Electron.BrowserWindow,
+      );
       const read = (url: string, senderId: number) =>
-        readMedia
-          .handler(url, { sender: { id: senderId } })
-          .pipe(
-            Effect.provide(
-              Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
-            ),
-          );
+        readMedia.handler(url, { sender: { id: senderId } }).pipe(
+          Effect.provide(
+            Layer.mock(ElectronWindow.ElectronWindow)({
+              appWindowFor: (id) =>
+                Effect.succeed(
+                  Option.fromNullishOr(
+                    appWindows.find((window) => window.webContents.id === id) ?? null,
+                  ),
+                ),
+            }),
+          ),
+        );
 
       assert.strictEqual(yield* read("https://example.com/a.png", 2), null);
       assert.strictEqual(yield* read("file:///etc/passwd", 1), null);
       assert.strictEqual(fetch.mock.calls.length, 0);
       assert.deepEqual(yield* read("https://example.com/small.png", 1), {
+        status: 200,
+        mimeType: "",
+        data: Buffer.from([1, 2]),
+      });
+      assert.deepEqual(yield* read("https://example.com/small.png", 3), {
         status: 200,
         mimeType: "",
         data: Buffer.from([1, 2]),
@@ -423,18 +502,20 @@ describe("syncHtmlFullscreen", () => {
         if (event === "leave-full-screen") leaveListeners.push(listener);
       },
     } as unknown as Electron.BrowserWindow;
-    const layer = Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(window) });
+    const layer = Layer.mock(ElectronWindow.ElectronWindow)({
+      appWindowFor: (id) => Effect.succeed(id === 1 ? Option.some(window) : Option.none()),
+    });
     return { window, setFullScreen, finishExit, layer };
   };
-  const fromMainRenderer = { sender: { id: 1 } };
+  const fromAppRenderer = { sender: { id: 1 } };
 
   it.effect("takes the screen for the app's own fullscreen element and gives it back", () => {
     const { window, layer } = fullscreenWindow(false);
     return Effect.gen(function* () {
-      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
+      yield* syncHtmlFullscreen.handler(true, fromAppRenderer);
       assert.isTrue(window.isFullScreen());
 
-      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
+      yield* syncHtmlFullscreen.handler(false, fromAppRenderer);
       assert.isFalse(window.isFullScreen());
     }).pipe(Effect.provide(layer));
   });
@@ -442,8 +523,8 @@ describe("syncHtmlFullscreen", () => {
   it.effect("keeps a window the user had already made fullscreen", () => {
     const { window, setFullScreen, layer } = fullscreenWindow(true);
     return Effect.gen(function* () {
-      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
-      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
+      yield* syncHtmlFullscreen.handler(true, fromAppRenderer);
+      yield* syncHtmlFullscreen.handler(false, fromAppRenderer);
 
       assert.isTrue(window.isFullScreen());
       assert.strictEqual(setFullScreen.mock.calls.length, 0);

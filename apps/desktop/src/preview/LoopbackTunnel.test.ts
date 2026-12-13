@@ -110,7 +110,7 @@ const makeTunnel = (
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ElectronWindow.ElectronWindow, {
-              currentMainOrFirst: Effect.succeedSome(window as unknown as Electron.BrowserWindow),
+              main: Effect.succeedSome(window as unknown as Electron.BrowserWindow),
             }),
             host ?? Layer.empty,
             SecureRandom.layerWebCrypto,

@@ -1375,6 +1375,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         }>
       >;
       readonly capture: (ordinal: number) => Effect.Effect<void>;
+      /** Moves the thread to another folder, as its next run would record it. */
+      readonly moveTo: (cwd: string) => Effect.Effect<void>;
       readonly commits: Ref.Ref<number>;
       readonly threadId: ThreadId;
       readonly ids: IdAllocator.IdAllocatorV2["Service"];
@@ -1507,6 +1509,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           createdAt: now,
         };
         const event = { threadId: repositoryThreadId, providerInstanceId, occurredAt: now };
+        let scope = rootScope;
         yield* Effect.forEach(
           [
             {
@@ -1637,7 +1640,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           Effect.gen(function* () {
             yield* seedRun(ordinal);
             yield* checkpoints.captureBaseline({
-              scope: rootScope,
+              scope,
               ordinalWithinScope: ordinal - 1,
               thread: { projectId, worktreePath: null },
             });
@@ -1661,6 +1664,16 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               ];
             });
           }).pipe(Effect.orDie);
+        const moveTo = (cwd: string) =>
+          Effect.suspend(() => {
+            scope = { ...scope, cwd };
+            return projectionStore.apply({
+              ...event,
+              id: EventId.make(`event:${name}:scope:${cwd}`),
+              type: "checkpoint-scope.created",
+              payload: scope,
+            });
+          }).pipe(Effect.orDie);
         return yield* use({
           root,
           folders,
@@ -1669,6 +1682,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           write,
           turn,
           capture: captureRun,
+          moveTo,
           commits,
           threadId: repositoryThreadId,
           ids: yield* IdAllocator.IdAllocatorV2,
@@ -1861,6 +1875,30 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         );
         assert.include(wholeThread.repositories?.[0]?.diff, "b/README.md");
         assert.include(wholeThread.repositories?.[0]?.diff, "b/src/main.ts");
+      }),
+    ),
+  );
+
+  it.effect("diffs the first turn after a thread moves out of a plain folder", () =>
+    withTrackedRepositories("capture-moved", (thread) =>
+      Effect.gen(function* () {
+        const plain = `${thread.root}/plain`;
+        const repository = `${thread.root}/repository`;
+        yield* thread.write(`${plain}/notes.md`, "start\n");
+        yield* thread.initRepository(repository);
+        yield* thread.moveTo(plain);
+        yield* thread.turn(1, thread.write(`${plain}/notes.md`, "turn 1\n"));
+        yield* thread.moveTo(repository);
+        yield* thread.turn(2, thread.write(`${repository}/README.md`, "# turn 2\n"));
+
+        // Turn 1 had nothing to snapshot, so it is recorded as missing. Turn 2's baseline, the
+        // repository's first snapshot of the thread, exists only as a ref.
+        const { diff } = yield* thread.diffs.getTurnDiff({
+          threadId: thread.threadId,
+          fromTurnCount: 1,
+          toTurnCount: 2,
+        });
+        assert.include(diff, "+# turn 2");
       }),
     ),
   );

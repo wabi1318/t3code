@@ -12,8 +12,9 @@ count as product use.
 - **Identity never comes from a provider.** Do not read a provider's sign-in files or derive an id
   or owner from a user's OpenAI, Claude, or other provider account, even hashed: users did not sign
   in to those to be identified by T3 Code.
-- **Resolve owners at query time.** `install.owner_observed` links installs to owners (Connect
-  account, client device). Two Connect accounts are never merged as one person.
+- **Resolve owners at query time.** `install.owner_observed` links installs to owners. The server
+  reports only the linked Connect account; clients send no owner or device hashes. Two Connect
+  accounts are never merged as one person.
 - **Hash everywhere with [one helper](../../packages/shared/src/telemetryId.ts).** Clients and
   servers hash with the same SHA-256 helper so IDs correlate; the server accepts only hashes from
   clients.
@@ -47,8 +48,7 @@ count as product use.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
   UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
   cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
-  they do not inflate install counts. CI detection is `isCiEnvironment` in
-  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
-  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; a managed policy that denies telemetry
-  overrides everything.
+- Telemetry and relay tracing stay off unless `T3CODE_TELEMETRY_ENABLED=true`, on every server.
+  Events also need `T3CODE_TELEMETRY_KEY` and `T3CODE_TELEMETRY_HOST`, which have no defaults; relay
+  traces need a configured trace URL, dataset, and token. `DO_NOT_TRACK=1` and a managed policy that
+  denies telemetry override the opt-in.

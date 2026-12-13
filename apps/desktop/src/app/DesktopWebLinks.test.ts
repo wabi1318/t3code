@@ -42,7 +42,7 @@ const makeWindow = () => {
   const layer = DesktopWebLinks.layer.pipe(
     Layer.provide(
       Layer.succeed(DesktopWindow.DesktopWindow, {
-        activate: Effect.sync(() => void revealed.push(window)),
+        activateMain: Effect.sync(() => void revealed.push(window)),
       } as unknown as DesktopWindow.DesktopWindow["Service"]),
     ),
     Layer.provide(
