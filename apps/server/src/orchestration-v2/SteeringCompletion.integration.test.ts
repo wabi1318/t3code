@@ -15,6 +15,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  ScheduledTaskId,
   RuntimeRequestId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
@@ -3322,6 +3323,100 @@ it.effect("restarts by stopping the running turn when the provider cannot interr
         started: ["first", "do this instead"],
         stopRequested: true,
       });
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("keeps a scheduled side conversation marked through a steering restart", () =>
+  Effect.gen(function* () {
+    const { events, started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+      "steer-side-conversation",
+      true,
+    );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("side"),
+        threadId,
+        messageId: MessageId.make("message:side"),
+        text: "nightly check",
+        attachments: [],
+        modelSelection: runSelection,
+        freshContext: true,
+        scheduledTaskId: ScheduledTaskId.make("nightly"),
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      const sideRun = Effect.map(
+        orchestrator.getThreadProjection(threadId),
+        (projection) => projection.runs[1]!,
+      );
+      const sideRunning = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "provider-turn.updated" &&
+            event.payload.status === "running" &&
+            event.payload.runAttemptId !== started[0]!.attemptId,
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      const firstCompleted = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === started[0]!.runId &&
+            event.payload.status === "completed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      const first = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+      yield* Queue.offer(events, {
+        type: "provider_turn.updated",
+        driver: ProviderDriverKind.make("codex"),
+        providerTurn: { ...first, status: "completed", completedAt: yield* DateTime.now },
+      });
+      yield* Queue.offer(events, {
+        type: "turn.terminal",
+        driver: ProviderDriverKind.make("codex"),
+        providerThreadId: first.providerThreadId,
+        providerTurnId: first.id,
+        runOrdinal: started[0]!.runOrdinal,
+        status: "completed",
+        failure: null,
+        threadDisposition: "reusable",
+      });
+      yield* Fiber.join(firstCompleted);
+      yield* worker.drain();
+      yield* orchestrator.resumeQueuedRuns;
+      yield* worker.drain();
+      yield* Fiber.join(sideRunning);
+      yield* worker.drain();
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("restart"),
+        threadId,
+        messageId: MessageId.make("message:restart"),
+        text: "check something else",
+        attachments: [],
+        modelSelection: runSelection,
+        dispatchMode: { type: "restart_active", targetRunId: (yield* sideRun).id },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+
+      const restarted = yield* sideRun;
+      assert.equal(restarted.userMessageId, MessageId.make("message:restart"));
+      assert.isTrue(restarted.sideConversation);
     }).pipe(Effect.provide(layer));
   }),
 );

@@ -818,6 +818,22 @@ export function isIdleHandoffPrompt(prompt: IdleHandoffPromptFields): boolean {
 }
 
 /**
+ * A schedule's fresh run, which runs in a side conversation rather than the thread's own.
+ * Runs from before `sideConversation` are told apart by their prompt, which a steering restart replaces.
+ */
+export function isSideConversationRun(
+  run: Pick<OrchestrationV2Run, "freshContext" | "freshAfterIdleHandoff" | "sideConversation">,
+  prompt: Pick<IdleHandoffPromptFields, "scheduledTaskId"> | undefined,
+): boolean {
+  return (
+    run.sideConversation === true ||
+    (run.freshContext === true &&
+      run.freshAfterIdleHandoff === undefined &&
+      prompt?.scheduledTaskId !== undefined)
+  );
+}
+
+/**
  * The idle handoff a send would follow: the latest started run, skipping a schedule's side
  * conversations, when it completed as one. That send starts fresh unless it keeps the session.
  */
@@ -830,6 +846,7 @@ export function idleHandoffRunToClear<
     | "restartContinuationOfRunId"
     | "freshContext"
     | "freshAfterIdleHandoff"
+    | "sideConversation"
   >,
 >(
   runs: ReadonlyArray<R>,
@@ -848,12 +865,7 @@ export function idleHandoffRunToClear<
     .sort((left, right) => right.ordinal - left.ordinal);
   for (const run of started) {
     const prompt = promptOf(run);
-    if (
-      run.freshContext === true &&
-      run.freshAfterIdleHandoff === undefined &&
-      prompt?.scheduledTaskId !== undefined
-    )
-      continue;
+    if (isSideConversationRun(run, prompt)) continue;
     return run.status === "completed" && prompt !== undefined && isIdleHandoffPrompt(prompt)
       ? run
       : undefined;
@@ -1008,6 +1020,8 @@ export const OrchestrationV2Run = Schema.Struct({
    * when a schedule sent it, continues the thread's own conversation instead of a side one.
    */
   freshAfterIdleHandoff: Schema.optional(RunId),
+  /** A schedule's fresh run, recorded when it is made so a steering restart keeps it. */
+  sideConversation: Schema.optional(Schema.Literal(true)),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   /**

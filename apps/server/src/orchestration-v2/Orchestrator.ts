@@ -30,6 +30,7 @@ import {
   CommandId,
   type GuestMessageId,
   idleHandoffRunToClear,
+  isSideConversationRun,
   isCompactionCommandMessage,
   isIdleHandoffPrompt,
   isDeliveredProviderTurn,
@@ -2752,12 +2753,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const loadedDecides =
         loaded !== undefined &&
         (latest === undefined ||
-          (latestPrompt !== undefined &&
-            !(
-              latest.freshContext === true &&
-              latest.freshAfterIdleHandoff === undefined &&
-              latestPrompt.scheduledTaskId !== undefined
-            )));
+          (latestPrompt !== undefined && !isSideConversationRun(latest, latestPrompt)));
       const handoff = loadedDecides
         ? idleHandoffRunToClear(loaded.runs, promptIn(loaded.messages))
         : yield* Effect.gen(function* () {
@@ -2774,16 +2770,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 messageRoles: ["user"],
               });
               const handoff = idleHandoffRunToClear(runs, promptIn(messages));
-              const onlySkippedRuns = runs.every((run) => {
-                const runPrompt = promptIn(messages)(run);
-                return (
+              const onlySkippedRuns = runs.every(
+                (run) =>
                   run.status === "queued" ||
                   cancelledBeforeStart(run) ||
-                  (run.freshContext === true &&
-                    run.freshAfterIdleHandoff === undefined &&
-                    runPrompt?.scheduledTaskId !== undefined)
-                );
-              });
+                  isSideConversationRun(run, promptIn(messages)(run)),
+              );
               if (handoff !== undefined || !onlySkippedRuns || runs.length < limit) return handoff;
               limit *= IDLE_HANDOFF_LOOKBACK_GROWTH;
             }
@@ -8453,6 +8445,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.freshContext ??
       (freshAfterIdleHandoff !== undefined &&
         !(yield* idleHandoffSessionBusy(projection, command).pipe(mapDispatchError(command))));
+    // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
+    const sideConversation =
+      freshContext && command.scheduledTaskId !== undefined && freshAfterIdleHandoff === undefined;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
@@ -9094,6 +9089,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A queued run decides an idle handoff's fresh start when it starts, after earlier queued
         // runs; only the sender's explicit choice is recorded here.
         ...(command.freshContext === undefined ? {} : { freshContext: command.freshContext }),
+        ...(sideConversation ? { sideConversation: true as const } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -9268,9 +9264,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return;
     }
-    // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const sideConversation =
-      freshContext && command.scheduledTaskId !== undefined && freshAfterIdleHandoff === undefined;
     const supersedesForkTransfer = freshContext && !sideConversation;
     const pendingForkTransfer = supersedesForkTransfer
       ? undefined
@@ -9533,6 +9526,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { freshContext: false }
             : {}),
         ...(freshContext && freshAfterIdleHandoff !== undefined ? { freshAfterIdleHandoff } : {}),
+        ...(sideConversation ? { sideConversation: true as const } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {

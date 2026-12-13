@@ -46,6 +46,7 @@ function sendInput(
     readonly text?: string;
     readonly threadIdle?: boolean;
     readonly idleHandoff?: boolean;
+    readonly steeredSideRun?: boolean;
   } = {},
 ) {
   const source = overrides.source ?? claude;
@@ -136,6 +137,20 @@ function sendInput(
         startedAt: "2026-10-30T14:20:00.000Z",
         contextHandoffId: null,
       },
+      // Its scheduled prompt was replaced by a steering restart, so only the mark tells it apart.
+      ...(overrides.steeredSideRun === true
+        ? [
+            {
+              id: RunId.make("side-run"),
+              userMessageId: MessageId.make("steer"),
+              ordinal: 2,
+              status: "completed",
+              startedAt: "2026-10-30T14:30:00.000Z",
+              freshContext: true,
+              sideConversation: true,
+            },
+          ]
+        : []),
       ...(overrides.heldQueue === true
         ? [{ id: RunId.make("queued-run"), status: "queued", queueHeld: true, startedAt: null }]
         : []),
@@ -214,6 +229,12 @@ describe("compactBeforeSendTokens", () => {
     {
       name: "after an idle handoff, whose next send starts fresh",
       idleHandoff: true,
+      expected: false,
+    },
+    {
+      name: "after an idle handoff and then a side conversation the user steered",
+      idleHandoff: true,
+      steeredSideRun: true,
       expected: false,
     },
   ] as const)("$name", ({ name: _name, expected, ...overrides }) => {
