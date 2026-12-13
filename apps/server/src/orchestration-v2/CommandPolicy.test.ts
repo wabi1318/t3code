@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  IDLE_HANDOFF_TEXT,
   MessageId,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ThreadProjection,
@@ -229,11 +230,14 @@ it.each([
   }
 });
 
-it.each(["/compact"])("queues a steer sent while %s runs", (text) => {
+it.each([
+  { text: "/compact", createdBy: "user", creationSource: "web" },
+  { text: IDLE_HANDOFF_TEXT, createdBy: "agent", creationSource: "server" },
+] as const)("queues a steer sent while $text runs", (prompt) => {
   const projection = dispatchProjection(baseCapabilities);
   const maintenance = {
     ...projection,
-    messages: [{ id: userMessageId, text, attachments: [] }],
+    messages: [{ id: userMessageId, ...prompt, attachments: [] }],
   } as unknown as OrchestrationV2ThreadProjection;
   for (const deliveryIntent of ["auto", "steer"] as const) {
     assert.deepEqual(

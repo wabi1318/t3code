@@ -2,8 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   EventId,
+  IDLE_HANDOFF_TEXT,
   MessageId,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -11,7 +13,10 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  ScheduledTaskId,
+  type ServerProvider,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -21,12 +26,17 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 
 import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
+import { idleHandoffNote, idleHandoffNoteSource, idleHandoffWindow } from "./IdleHandoff.ts";
+import * as IdleHandoffService from "./IdleHandoffService.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -38,7 +48,11 @@ const providerThreadId = ProviderThreadId.make("provider-thread");
 const modelSelection = { instanceId, model: "claude-opus-5-5" };
 
 function records(
-  usage: { readonly usedTokens?: number; readonly cacheExpiresInMs?: number } = {},
+  usage: {
+    readonly usedTokens?: number;
+    readonly cacheExpiresInMs?: number;
+    readonly cacheTtlMs?: number;
+  } = {},
 ): { -readonly [Key in keyof IdleCompactionRecords]: IdleCompactionRecords[Key] } {
   const messageId = MessageId.make("message-1");
   const nodeId = NodeId.make("root-node");
@@ -137,6 +151,7 @@ function records(
           ...(usage.cacheExpiresInMs === undefined
             ? {}
             : { promptCacheExpiresAt: DateTime.formatIso(at(usage.cacheExpiresInMs)) }),
+          ...(usage.cacheTtlMs === undefined ? {} : { promptCacheTtlMs: usage.cacheTtlMs }),
           updatedAt: DateTime.formatIso(at()),
         },
       },
@@ -145,6 +160,12 @@ function records(
     turnItems: [],
     contextTransfers: [],
   };
+}
+
+function idleHandoffMessage(
+  message: IdleCompactionRecords["messages"][number],
+): IdleCompactionRecords["messages"][number] {
+  return { ...message, text: IDLE_HANDOFF_TEXT, createdBy: "agent", creationSource: "server" };
 }
 
 describe("idleCompactionWindow", () => {
@@ -163,6 +184,10 @@ describe("idleCompactionWindow", () => {
     const compacted = records(cache);
     compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
     expect(idleCompactionWindow(compacted, NOW_MS)).toBeNull();
+    // The send after an idle handoff starts a fresh session, so the old one is never read again.
+    const handedOff = records(cache);
+    handedOff.messages = [idleHandoffMessage(handedOff.messages[0]!)];
+    expect(idleCompactionWindow(handedOff, NOW_MS)).toBeNull();
     const steered = records(cache);
     steered.runs = [
       ...steered.runs,
@@ -200,6 +225,7 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
+    { mode: "beforeCacheExpires", handoff: true, reads: 0 },
   ] as const)(
     "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured",
     (scenario) => {
@@ -287,6 +313,7 @@ describe("IdleCompactionService", () => {
             getSettings: Effect.succeed({
               ...DEFAULT_SERVER_SETTINGS,
               idleCompaction: test.mode,
+              handoffIdleThreads: "handoff" in test,
               providerInstances:
                 "unconfigured" in test
                   ? {}
@@ -407,5 +434,364 @@ describe("IdleCompactionService", () => {
       }).pipe(Effect.provide(dependencies));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
     }),
+  );
+});
+
+describe("idleHandoffWindow", () => {
+  const HOUR_MS = 60 * MINUTE_MS;
+  it.each([
+    {
+      name: "Claude's hour-long cache hands off just before it expires",
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: HOUR_MS, cacheExpiresInMs: 50 * MINUTE_MS },
+      window: { startMs: NOW_MS + 48 * MINUTE_MS, endMs: NOW_MS + 50 * MINUTE_MS },
+    },
+    {
+      name: "an expired hour-long cache is not read again",
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: HOUR_MS, cacheExpiresInMs: -MINUTE_MS },
+      window: null,
+    },
+    {
+      name: "Claude's five-minute cache waits an hour",
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: 5 * MINUTE_MS, cacheExpiresInMs: 4 * MINUTE_MS },
+      window: { startMs: NOW_MS + HOUR_MS, endMs: Number.POSITIVE_INFINITY },
+    },
+    {
+      name: "Codex reports no cache lifetime and waits an hour",
+      driver: "codex",
+      usage: {},
+      window: { startMs: NOW_MS + HOUR_MS, endMs: Number.POSITIVE_INFINITY },
+    },
+    { name: "other providers never hand off", driver: "cursor", usage: {}, window: null },
+    {
+      name: "an earlier native session's cache does not count",
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: HOUR_MS, cacheExpiresInMs: 50 * MINUTE_MS },
+      movedSession: true,
+      window: { startMs: NOW_MS + HOUR_MS, endMs: Number.POSITIVE_INFINITY },
+    },
+  ])("$name", ({ driver, usage, window, ...test }) => {
+    const data = records(usage);
+    data.providerThreads = [
+      {
+        ...data.providerThreads[0]!,
+        driver: ProviderDriverKind.make(driver),
+        ...("movedSession" in test
+          ? {
+              nativeThreadRef: {
+                driver: ProviderDriverKind.make(driver),
+                nativeId: "new",
+                strength: "strong" as const,
+              },
+            }
+          : {}),
+      },
+    ];
+    if ("movedSession" in test)
+      data.providerTurns = data.providerTurns.map((turn) => ({
+        ...turn,
+        nativeThreadRef: {
+          driver: ProviderDriverKind.make(driver),
+          nativeId: "old",
+          strength: "strong" as const,
+        },
+      }));
+    const result = idleHandoffWindow(data, NOW_MS);
+    expect(result === null ? null : { startMs: result.startMs, endMs: result.endMs }).toEqual(
+      window,
+    );
+  });
+
+  it("skips settled threads, its own handoff and side conversations, but not a typed $handoff", () => {
+    const settled = records();
+    settled.thread = { ...settled.thread, settledAt: at() };
+    expect(idleHandoffWindow(settled, NOW_MS)).toBeNull();
+    const handedOff = records();
+    handedOff.messages = [idleHandoffMessage(handedOff.messages[0]!)];
+    expect(idleHandoffWindow(handedOff, NOW_MS)).toBeNull();
+    const typed = records();
+    typed.messages = [{ ...typed.messages[0]!, text: IDLE_HANDOFF_TEXT }];
+    expect(idleHandoffWindow(typed, NOW_MS)?.runId).toBe(runId);
+    // A schedule's side conversation ran in its own session, so the thread's own run decides.
+    const side = records();
+    const sideMessageId = MessageId.make("side-message");
+    side.runs = [
+      ...side.runs,
+      {
+        ...side.runs[0]!,
+        id: RunId.make("side-run"),
+        ordinal: 2,
+        userMessageId: sideMessageId,
+        freshContext: true,
+      },
+    ];
+    side.messages = [
+      ...side.messages,
+      {
+        ...side.messages[0]!,
+        id: sideMessageId,
+        scheduledTaskId: ScheduledTaskId.make("schedule"),
+      },
+    ];
+    expect(idleHandoffWindow(side, NOW_MS)?.runId).toBe(runId);
+  });
+});
+
+describe("idleHandoffNoteSource", () => {
+  const handoffId = RunId.make("handoff-run");
+  const sideMessageId = MessageId.make("side-message");
+  const messages = [{ id: sideMessageId, scheduledTaskId: ScheduledTaskId.make("nightly") }];
+  const run = (
+    ordinal: number,
+    status: "completed" | "failed",
+    providerThread: string,
+    options: {
+      readonly fresh?: boolean;
+      readonly freshAfterIdleHandoff?: RunId;
+      readonly side?: boolean;
+    } = {},
+  ) => ({
+    ordinal,
+    status,
+    startedAt: at(),
+    providerThreadId: ProviderThreadId.make(providerThread),
+    freshContext: options.fresh === true || options.freshAfterIdleHandoff !== undefined,
+    userMessageId: options.side === true ? sideMessageId : MessageId.make(`message-${ordinal}`),
+    ...(options.freshAfterIdleHandoff === undefined
+      ? {}
+      : { freshAfterIdleHandoff: options.freshAfterIdleHandoff }),
+  });
+  const handoff = run(2, "completed", "old-session");
+  const side = run(3, "completed", "side-session", { fresh: true, side: true });
+  it.each([
+    [
+      "the first run of the fresh session",
+      [handoff],
+      run(3, "completed", "new", { freshAfterIdleHandoff: handoffId }),
+      handoffId,
+    ],
+    [
+      "the first run after a schedule's side conversation",
+      [handoff, side],
+      run(4, "completed", "new", { freshAfterIdleHandoff: handoffId }),
+      handoffId,
+    ],
+    [
+      "the next run after that first one failed",
+      [handoff, run(3, "failed", "new", { freshAfterIdleHandoff: handoffId })],
+      run(4, "completed", "new"),
+      handoffId,
+    ],
+    [
+      "the next run after a provider switch that followed a failed first run",
+      [handoff, run(3, "failed", "new", { freshAfterIdleHandoff: handoffId })],
+      run(4, "completed", "other"),
+      handoffId,
+    ],
+    ["a run that kept the old session", [handoff], run(3, "completed", "old-session"), undefined],
+    ["a session /clear started", [handoff], run(3, "completed", "new", { fresh: true }), undefined],
+    [
+      "a run after a /clear that followed a failed first run",
+      [
+        handoff,
+        run(3, "failed", "new", { freshAfterIdleHandoff: handoffId }),
+        run(4, "completed", "clear", { fresh: true }),
+      ],
+      run(5, "completed", "clear"),
+      undefined,
+    ],
+    [
+      "a run after the fresh session completed a turn",
+      [handoff, run(3, "completed", "new", { freshAfterIdleHandoff: handoffId })],
+      run(4, "completed", "new"),
+      undefined,
+    ],
+    [
+      "a run after the provider switched to had completed a turn",
+      [
+        handoff,
+        run(3, "failed", "new", { freshAfterIdleHandoff: handoffId }),
+        run(4, "completed", "other"),
+      ],
+      run(5, "completed", "other"),
+      undefined,
+    ],
+    [
+      "a schedule's side conversation while the note is undelivered",
+      [handoff, run(3, "failed", "new", { freshAfterIdleHandoff: handoffId })],
+      run(4, "completed", "side-session", { fresh: true, side: true }),
+      undefined,
+    ],
+  ] as const)("finds the handoff for %s", (_, earlier, current, source) => {
+    expect(idleHandoffNoteSource([...earlier, current], messages, current)).toBe(source);
+  });
+});
+
+describe("idleHandoffNote", () => {
+  const messageId = MessageId.make("handoff-message");
+  const base = (id: string, ordinal: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(),
+    completedAt: at(),
+    updatedAt: at(),
+  });
+  const items = (createdBy: "agent" | "user"): ReadonlyArray<OrchestrationV2TurnItem> => [
+    {
+      ...base("prompt", 1),
+      type: "user_message",
+      messageId,
+      createdBy,
+      creationSource: createdBy === "agent" ? "server" : "web",
+      inputIntent: "turn_start",
+      text: IDLE_HANDOFF_TEXT,
+      attachments: [],
+    },
+    {
+      ...base("final", 2),
+      type: "assistant_message",
+      messageId: MessageId.make("final"),
+      text: "Saved notes/resume.md. Next: run the tests.",
+      streaming: false,
+    },
+    {
+      ...base("commentary", 3),
+      type: "assistant_message",
+      phase: "commentary",
+      messageId: MessageId.make("commentary"),
+      text: "Writing the note.",
+      streaming: false,
+    },
+  ];
+
+  it("carries the handoff's last answer, and nothing for a $handoff someone typed", () => {
+    const note = idleHandoffNote(items("agent"), { userMessageId: messageId });
+    expect(note).toContain("Saved notes/resume.md. Next: run the tests.");
+    expect(note).not.toContain("Writing the note.");
+    expect(idleHandoffNote(items("user"), { userMessageId: messageId })).toBeNull();
+  });
+});
+
+describe("IdleHandoffService", () => {
+  it.effect.each([
+    {
+      driver: "claudeAgent",
+      usage: { cacheTtlMs: 60 * MINUTE_MS, cacheExpiresInMs: 60 * MINUTE_MS },
+      dueMs: 58 * MINUTE_MS,
+    },
+    { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS },
+    { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, off: true },
+    { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, noSkill: true },
+    { driver: "claudeAgent", usage: {}, dueMs: 60 * MINUTE_MS, agentOnlySkill: true },
+    // The server's own list offers `$handoff`, but the thread's workspace has not been scanned.
+    { driver: "codex", usage: {}, dueMs: 60 * MINUTE_MS, workspaceUnknown: true },
+  ] as const)(
+    "sends the handoff once the $driver thread is due (off: $off, no skill: $noSkill)",
+    (test) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const base = records(test.usage);
+        const workspace = "/idle-handoff-workspace";
+        const data: OrchestrationV2ThreadProjection = {
+          ...base,
+          thread: { ...base.thread, worktreePath: workspace },
+          providerThreads: base.providerThreads.map((thread) => ({
+            ...thread,
+            driver: ProviderDriverKind.make(test.driver),
+          })),
+          attempts: [],
+          nodes: [],
+          subagents: [],
+          providerSessions: [],
+          plans: [],
+          checkpointScopes: [],
+          checkpoints: [],
+          contextHandoffs: [],
+          visibleTurnItems: [],
+          updatedAt: at(),
+        };
+        // Only the thread's workspace list decides; the server's own list is another folder's.
+        const handoffSkill = {
+          name: "noSkill" in test ? "review" : "handoff",
+          path: "/skills",
+          enabled: true,
+          // Claude skills with user-invocable: false are for agents only.
+          ...("agentOnlySkill" in test ? { userInvocable: false } : {}),
+        };
+        const providers = [
+          {
+            instanceId,
+            skills: [{ name: "handoff", path: "/skills", enabled: true }],
+            workspaceSnapshots:
+              "workspaceUnknown" in test ? [] : [{ cwd: workspace, skills: [handoffSkill] }],
+          },
+        ] as unknown as ReadonlyArray<ServerProvider>;
+        const dispatched: Array<{ readonly text: string; readonly createdBy: string }> = [];
+        const streamDone = yield* Deferred.make<void>();
+        const dependencies = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            streamDomainEvents: Stream.make({
+              id: EventId.make("idle-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            }).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch")
+                  dispatched.push({ text: command.text, createdBy: command.createdBy });
+                return { sequence: 1, storedEvents: [] };
+              }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThread: () => Effect.succeed(data.thread),
+            getThreadRecords: () => Effect.succeed(data),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              handoffIdleThreads: !("off" in test),
+            }),
+          }),
+          Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeedNone }),
+          Layer.mock(ProjectService.ProjectService)({
+            workspaceScanDirectory: (cwd: string) => Effect.succeed(cwd),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+            refreshWorkspaceSnapshot: () => Effect.succeed(providers),
+          }),
+        );
+        const sent: Array<number> = [];
+        yield* Effect.gen(function* () {
+          const service = yield* IdleHandoffService.make;
+          yield* service.start();
+          yield* Deferred.await(streamDone);
+          yield* TestClock.adjust(test.dueMs - MINUTE_MS);
+          sent.push(dispatched.length);
+          yield* TestClock.adjust(MINUTE_MS);
+          sent.push(dispatched.length);
+        }).pipe(Effect.provide(dependencies));
+        const skipped =
+          "off" in test ||
+          "noSkill" in test ||
+          "agentOnlySkill" in test ||
+          "workspaceUnknown" in test;
+        expect(sent).toEqual(skipped ? [0, 0] : [0, 1]);
+        if (!skipped) expect(dispatched).toEqual([{ text: IDLE_HANDOFF_TEXT, createdBy: "agent" }]);
+      }),
   );
 });

@@ -24,6 +24,7 @@ import {
   ContextTransferId,
   EnvironmentId,
   EventId,
+  IDLE_HANDOFF_TEXT,
   IssueTrackerKind,
   MessageId,
   NodeId,
@@ -10882,6 +10883,239 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       yield* send("fresh", undefined, true);
       yield* refused("fresh");
     }),
+  );
+});
+
+it.layer(layerSharedApplicationDataPlaneTest)("idle handoff", (it) => {
+  it.effect.each([
+    { key: "plain", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
+    { key: "kept", handoffBy: "agent", keep: false, reply: "Note: x.md", fresh: false },
+    { key: "typed", handoffBy: "user", keep: undefined, reply: "Note: x.md", fresh: false },
+    // Without a reply to carry, a fresh session would start from nothing.
+    { key: "silent", handoffBy: "agent", keep: undefined, reply: "", fresh: false },
+    // Sent while the handoff runs, it queues and starts fresh once the handoff completed.
+    { key: "queued", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
+    // A queued send that kept the session keeps it when it starts.
+    { key: "kept-queued", handoffBy: "agent", keep: false, reply: "Note: x.md", fresh: false },
+    // A schedule that continues the conversation starts its fresh session too.
+    { key: "scheduled", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
+    // A schedule's side conversation in between leaves the pending clear for the next send.
+    { key: "side", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: true },
+    // A pending merge-back applies to the current session, so the send keeps it.
+    { key: "merge-back", handoffBy: "agent", keep: undefined, reply: "Note: x.md", fresh: false },
+  ] as const)(
+    "the send after a $handoffBy $handoff starts fresh unless it keeps the conversation ($key)",
+    (test) =>
+      Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectId = ProjectId.make(`runtime-layer-idle-handoff-project-${test.key}`);
+        const threadId = ThreadId.make(`runtime-layer-idle-handoff-thread-${test.key}`);
+        yield* projects.create({
+          commandId: CommandId.make(`runtime-layer-idle-handoff-project-create-${test.key}`),
+          projectId,
+          title: "Idle handoff project",
+          workspaceRoot: `/tmp/runtime-layer-idle-handoff-project-${test.key}`,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`runtime-layer-idle-handoff-create-${test.key}`),
+          threadId,
+          projectId,
+          title: "Idle handoff",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const messageIdOf = (step: string) =>
+          MessageId.make(`runtime-layer-idle-handoff-${test.key}-${step}`);
+        const send = (
+          step: string,
+          text: string,
+          by: "agent" | "user" = "user",
+          freshContext?: boolean,
+          scheduled = false,
+          idleHandoffOfRunId?: RunId,
+        ) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: by,
+            creationSource: by === "agent" ? "server" : "web",
+            commandId: CommandId.make(`runtime-layer-idle-handoff-${test.key}-${step}`),
+            threadId,
+            messageId: messageIdOf(step),
+            text,
+            attachments: [],
+            modelSelection,
+            ...(freshContext === undefined ? {} : { freshContext }),
+            ...(scheduled
+              ? { scheduledTaskId: ScheduledTaskId.make(`runtime-layer-idle-handoff-${test.key}`) }
+              : {}),
+            ...(idleHandoffOfRunId === undefined ? {} : { idleHandoffOfRunId }),
+            dispatchMode: { type: "start_immediately" },
+          });
+        const runOf = Effect.fn(function* (step: string) {
+          const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
+          return runs.find((run) => run.userMessageId === messageIdOf(step))!;
+        });
+        const complete = Effect.fn(function* (step: string) {
+          const run = yield* runOf(step);
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}-${step}-completed`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: run.requestedAt,
+                payload: { ...run, status: "completed", completedAt: run.requestedAt },
+              },
+            ],
+          });
+        });
+        yield* send("work", "Fix the bug");
+        yield* complete("work");
+        yield* send(
+          "handoff",
+          IDLE_HANDOFF_TEXT,
+          test.handoffBy,
+          undefined,
+          false,
+          (yield* runOf("work")).id,
+        );
+        if (test.key === "queued" || test.key === "kept-queued")
+          yield* send("next", "Continue", "user", test.keep);
+        const handoffRun = yield* runOf("handoff");
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}-handoff-reply`),
+              type: "turn-item.updated",
+              threadId,
+              runId: handoffRun.id,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}-handoff-reply`),
+                threadId,
+                runId: handoffRun.id,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                type: "assistant_message",
+                messageId: MessageId.make(`${threadId}-handoff-reply`),
+                text: test.reply,
+                streaming: false,
+                status: "completed",
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        yield* complete("handoff");
+        if (test.key === "queued" || test.key === "kept-queued") {
+          // A steer into the handoff would be answered in its note, so the message queued.
+          assert.equal((yield* runOf("next")).status, "queued");
+          yield* orchestrator.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make(`runtime-layer-idle-handoff-${test.key}-start`),
+            threadId,
+          });
+        } else if (test.key === "scheduled") {
+          yield* send("next", "Check the build", "user", undefined, true);
+        } else if (test.key === "merge-back") {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`runtime-layer-idle-handoff-${test.key}-fork`),
+            threadId: ThreadId.make(`${threadId}-fork`),
+            projectId,
+            title: "Fork",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          const forkThreadId = ThreadId.make(`${threadId}-fork`);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`runtime-layer-idle-handoff-${test.key}-fork-send`),
+            threadId: forkThreadId,
+            messageId: MessageId.make(`runtime-layer-idle-handoff-${test.key}-fork-send`),
+            text: "Try another approach",
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "start_immediately" },
+          });
+          const forkRun = (yield* orchestrator.getThreadProjection(forkThreadId)).runs[0]!;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${forkThreadId}-completed`),
+                type: "run.updated",
+                threadId: forkThreadId,
+                runId: forkRun.id,
+                occurredAt: forkRun.requestedAt,
+                payload: { ...forkRun, status: "completed", completedAt: forkRun.requestedAt },
+              },
+            ],
+          });
+          const transferAt = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}-merge-back`),
+                type: "context-transfer.updated",
+                threadId,
+                occurredAt: transferAt,
+                payload: {
+                  id: ContextTransferId.make(`${threadId}-merge-back`),
+                  type: "merge_back",
+                  sourceThreadId: forkThreadId,
+                  targetThreadId: threadId,
+                  sourcePoint: { threadId: forkThreadId, runId: forkRun.id },
+                  basePoint: null,
+                  sourceProviderInstanceId: null,
+                  targetProviderInstanceId: null,
+                  targetRunId: null,
+                  status: "pending",
+                  resolution: null,
+                  createdBy: "user",
+                  error: null,
+                  createdAt: transferAt,
+                  updatedAt: transferAt,
+                  consumedAt: null,
+                },
+              },
+            ],
+          });
+          yield* send("next", "Continue");
+        } else if (test.key === "side") {
+          yield* send("side", "Check the build", "user", true, true);
+          yield* complete("side");
+          yield* send("next", "Continue");
+        } else {
+          yield* send("next", "Continue", "user", test.keep);
+        }
+        const next = yield* runOf("next");
+        assert.equal(next.freshContext === true, test.fresh);
+        assert.equal(next.freshAfterIdleHandoff === (yield* runOf("handoff")).id, test.fresh);
+      }),
   );
 });
 
