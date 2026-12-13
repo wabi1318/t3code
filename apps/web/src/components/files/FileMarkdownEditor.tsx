@@ -43,6 +43,7 @@ import {
   fileMarkdownFrontmatter,
   parseFileMarkdown,
   presentFileMarkdown,
+  type PreviewList,
   refreshFileMarkdownReferences,
 } from "./fileMarkdownDocument";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
@@ -188,24 +189,41 @@ class MarkdownBlockWidget extends WidgetType {
     readonly store: ReturnType<typeof createPreviewStore>,
     readonly footnotes = false,
     readonly height = UNKNOWN_PREVIEW_HEIGHT,
+    readonly list?: PreviewList,
   ) {
     super();
   }
   override eq(other: MarkdownBlockWidget) {
     return (
-      this.text === other.text && this.footnotes === other.footnotes && this.height === other.height
+      this.text === other.text &&
+      this.footnotes === other.footnotes &&
+      this.height === other.height &&
+      this.sameList(other)
     );
+  }
+  private sameList(other: MarkdownBlockWidget) {
+    return this.list?.ordinal === other.list?.ordinal && this.list?.gutter === other.list?.gutter;
   }
   override get estimatedHeight() {
     return this.height;
   }
   // CodeMirror 6.43.15は更新前の部品を第3引数へ渡すため、高さだけの変更では描画領域を再利用する。
   override updateDOM(_element: HTMLElement, _view: EditorView, previous: this) {
-    return this.text === previous.text && this.footnotes === previous.footnotes;
+    return (
+      this.text === previous.text &&
+      this.footnotes === previous.footnotes &&
+      this.sameList(previous)
+    );
   }
   toDOM(view: EditorView) {
     const element = document.createElement("div");
     element.className = "file-markdown-block";
+    if (this.list) element.classList.add("file-markdown-list-block");
+    if (this.list && this.list.ordinal !== null) {
+      element.dataset.listOrdinal = String(this.list.ordinal);
+      element.style.setProperty("--list-ordinal", String(this.list.ordinal));
+      element.style.setProperty("--list-block-gutter", this.list.gutter);
+    }
     element.addEventListener("click", (event) => {
       const selection = element.ownerDocument.getSelection();
       const selectingText =
@@ -246,7 +264,13 @@ function resizePreviewDecoration(
     replacements.push(
       Decoration.replace({
         ...value.spec,
-        widget: new MarkdownBlockWidget(widget.text, widget.store, widget.footnotes, height),
+        widget: new MarkdownBlockWidget(
+          widget.text,
+          widget.store,
+          widget.footnotes,
+          height,
+          widget.list,
+        ),
       }).range(start, end),
     );
   });
@@ -262,22 +286,17 @@ function resizePreviewDecoration(
 
 class MarkdownBulletWidget extends WidgetType {
   constructor(
-    readonly label: string,
     readonly checked: boolean | null,
     readonly markerOffset: number,
   ) {
     super();
   }
   override eq(other: MarkdownBulletWidget) {
-    return (
-      this.label === other.label &&
-      this.checked === other.checked &&
-      this.markerOffset === other.markerOffset
-    );
+    return this.checked === other.checked && this.markerOffset === other.markerOffset;
   }
   // チェック状態だけの変更で要素を差し替えると、次のキー入力の送り先を失う。
   override updateDOM(element: HTMLElement, _view: EditorView, previous: this) {
-    if (this.label !== previous.label || this.markerOffset !== previous.markerOffset) return false;
+    if (this.markerOffset !== previous.markerOffset) return false;
     const checkbox = element.querySelector("input");
     if (!checkbox || this.checked === null) return false;
     checkbox.checked = this.checked;
@@ -286,8 +305,13 @@ class MarkdownBulletWidget extends WidgetType {
   toDOM(view: EditorView) {
     const element = document.createElement("span");
     element.className = "file-markdown-bullet";
-    element.textContent = this.label;
-    if (this.checked !== null) {
+    if (this.checked === null) {
+      // 記号は読み取り専用の表示と同じく、ブラウザの箇条書き記号を使う。
+      const marker = document.createElement("span");
+      marker.className = "file-markdown-marker";
+      marker.textContent = "\u200b";
+      element.append(marker);
+    } else {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = this.checked;
@@ -295,7 +319,7 @@ class MarkdownBulletWidget extends WidgetType {
       checkbox.addEventListener("change", () =>
         toggleMarkdownTask(view, this.markerOffset, checkbox.checked),
       );
-      element.append(checkbox, " ");
+      element.append(checkbox);
     }
     return element;
   }
@@ -313,6 +337,7 @@ function createDecorations(
         Decoration.line({
           attributes: {
             class: item.className,
+            ...(item.style ? { style: item.style } : {}),
             ...(item.headingLevel
               ? { role: "heading", "aria-level": String(item.headingLevel) }
               : {}),
@@ -327,10 +352,16 @@ function createDecorations(
           item.kind === "preview"
             ? {
                 block: true,
-                widget: new MarkdownBlockWidget(item.text, store, item.footnotes ?? false),
+                widget: new MarkdownBlockWidget(
+                  item.text,
+                  store,
+                  item.footnotes ?? false,
+                  UNKNOWN_PREVIEW_HEIGHT,
+                  item.list,
+                ),
               }
             : item.kind === "bullet"
-              ? { widget: new MarkdownBulletWidget(item.label, item.checked, item.markerOffset) }
+              ? { widget: new MarkdownBulletWidget(item.checked, item.markerOffset) }
               : {},
         ).range(item.from, item.to),
       );
