@@ -4,7 +4,6 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { create } from "zustand";
 
 import { isElectron } from "./env";
-import { randomUUID } from "./lib/utils";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 
 export interface ThreadPopout {
@@ -281,7 +280,8 @@ export async function openThreadPopout(
   };
   cancelPendingOpens.add(cancel);
   try {
-    const name = `t3-thread-popout:${randomUUID()}`;
+    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- A plain browser module; `lib/utils` would load the composer with it.
+    const name = `t3-thread-popout:${crypto.randomUUID()}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
