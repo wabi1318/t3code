@@ -177,7 +177,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
@@ -396,6 +396,60 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+
+it("shows only the linked PR's changes when the checkout is on another branch", async () => {
+  const url = "https://github.com/owner/repo/pull/2300";
+  const linkedAt = "2026-12-14T01:00:00.000Z";
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "unrelated",
+      refs: [{ name: "unrelated", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 4148, deletions: 3 },
+    pullRequests: [
+      {
+        host: "github.com",
+        repository: "owner/repo",
+        number: 2300,
+        url,
+        source: "manual",
+        linkedAt,
+        stack: null,
+        snapshot: {
+          state: "open",
+          title: "Fix the export",
+          headBranch: "fix/export",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: linkedAt,
+          syncedAt: linkedAt,
+          additions: 8,
+          deletions: 0,
+        },
+      },
+    ],
+  });
+  await using screen = await render(<Panel fixture={fixture} isGitRepo />);
+  const changes = screen.getByRole("button", { name: "Changes #2300 8 additions, 0 deletions" });
+  await expect.element(changes).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /4148 additions, 3 deletions/ }))
+    .not.toBeInTheDocument();
+  const previous = useRightPanelStore.getState().byThreadKey;
+  await changes.click();
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+  ).toMatchObject({
+    kind: "pull-request",
+    repository: "owner/repo",
+    number: 2300,
+    detailTab: "code",
+    revealUrl: `${url}/files`,
+  });
+  useRightPanelStore.setState({ byThreadKey: previous });
 });
 
 it("names the Changes row's line counts in words for screen readers", async () => {

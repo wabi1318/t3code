@@ -1,15 +1,12 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
+  confirmDialogsFor,
   requestConfirmDialog,
   resetConfirmDialogForTests,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
 } from "./confirmDialog";
 
-const mountHost = () => subscribeConfirmDialogHost(() => {});
+const main = confirmDialogsFor(globalThis.window);
 
 function requireConfirmation(confirmation: Promise<boolean> | undefined): Promise<boolean> {
   if (!confirmation) {
@@ -24,58 +21,76 @@ describe("confirm dialog coordinator", () => {
   });
 
   it("serializes concurrent confirmations", async () => {
-    const unregister = mountHost();
+    const unregister = main.subscribe(() => {});
     const first = requireConfirmation(requestConfirmDialog("Delete the project?"));
     const second = requireConfirmation(
       requestConfirmDialog("Delete the worktree too?", { initialFocus: "confirm" }),
     );
 
-    respondToConfirmDialog(false);
+    const firstQuestion = main.read();
+    main.respond(firstQuestion, false);
     await expect(first).resolves.toBe(false);
-    expect(readConfirmDialogState()).toEqual({
+    expect(main.read()).toEqual({
       status: "closing",
       message: "Delete the project?",
       variant: "default",
       initialFocus: "cancel",
     });
 
-    completeConfirmDialogClose();
-    expect(readConfirmDialogState()).toEqual({
+    main.completeClose(main.read());
+    main.respond(firstQuestion, true);
+    expect(main.read()).toEqual({
       status: "confirming",
       message: "Delete the worktree too?",
       variant: "default",
       initialFocus: "confirm",
     });
 
-    respondToConfirmDialog(true);
+    main.respond(main.read(), true);
     await expect(second).resolves.toBe(true);
-    completeConfirmDialogClose();
-    expect(readConfirmDialogState()).toEqual({ status: "idle" });
+    main.completeClose(main.read());
+    expect(main.read()).toEqual({ status: "idle" });
     unregister();
+  });
+
+  it("cancels every unanswered request in a closed window and leaves main alone", async () => {
+    const view = {} as Window;
+    const popout = confirmDialogsFor(view);
+    const closeMain = main.subscribe(() => {});
+    const closePopout = popout.subscribe(() => {});
+    const keep = requireConfirmation(requestConfirmDialog("Continue?"));
+    const first = requireConfirmation(requestConfirmDialog("Close terminal?", undefined, view));
+    const second = requireConfirmation(requestConfirmDialog("Delete worktree?", undefined, view));
+    closePopout();
+    await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
+    expect(main.read()).toMatchObject({ status: "confirming", message: "Continue?" });
+    main.respond(main.read(), true);
+    await expect(keep).resolves.toBe(true);
+    closeMain();
   });
 
   it.each(["cancel", "confirm"] as const)(
     "keeps a destructive confirmation on the requested focus: %s",
     async (initialFocus) => {
       using stack = new DisposableStack();
-      stack.defer(mountHost());
+      stack.defer(main.subscribe(() => {}));
       const confirmation = requireConfirmation(
         requestConfirmDialog("Delete the project?", { variant: "destructive", initialFocus }),
       );
-      expect(readConfirmDialogState()).toMatchObject({ initialFocus });
-      respondToConfirmDialog(initialFocus === "confirm");
+      expect(main.read()).toMatchObject({ initialFocus });
+      main.respond(main.read(), initialFocus === "confirm");
       await expect(confirmation).resolves.toBe(initialFocus === "confirm");
     },
   );
 
   it("focuses Cancel when a destructive confirmation does not choose a button", async () => {
     using stack = new DisposableStack();
-    stack.defer(mountHost());
+    stack.defer(main.subscribe(() => {}));
     const confirmation = requireConfirmation(
       requestConfirmDialog("Delete the project?", { variant: "destructive" }),
     );
-    expect(readConfirmDialogState()).toMatchObject({ initialFocus: "cancel" });
-    respondToConfirmDialog(false);
+    expect(main.read()).toMatchObject({ initialFocus: "cancel" });
+    main.respond(main.read(), false);
     await expect(confirmation).resolves.toBe(false);
   });
 });

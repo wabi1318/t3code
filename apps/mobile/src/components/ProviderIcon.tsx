@@ -120,7 +120,7 @@ export function ProviderIcon(props: ProviderIconProps) {
       ? deepseekIcon
       : iconKind === "openrouter"
         ? openRouterIcon
-        : iconKind === "xai"
+        : iconKind === "xai" || iconKind === "grok"
           ? xaiIcon
           : iconKind === "elevenlabs"
             ? elevenLabsIcon

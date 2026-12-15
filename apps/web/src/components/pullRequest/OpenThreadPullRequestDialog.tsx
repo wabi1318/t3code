@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Atom } from "effect/reactivity";
 import {
   sourceControlClients,
@@ -9,10 +10,12 @@ import { msg, T, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import { m } from "~/i18n/messages";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { registerThreadOverlay } from "../chat/threadOverlayRetention";
+import { threadPopoutWindow } from "~/threadPopoutStore";
+import { registerChatOverlay } from "../chat/threadOverlayRetention";
 import {
   Dialog,
   DialogDescription,
@@ -37,9 +40,9 @@ const openThreadPullRequestDialogAtom = Atom.make<OpenThreadPullRequestDialogSta
   null,
 ).pipe(Atom.keepAlive, Atom.withLabel("pull-requests:open-thread-pr-dialog"));
 
-registerThreadOverlay((threadKey) => {
+registerChatOverlay((shown) => {
   const entry = appAtomRegistry.get(openThreadPullRequestDialogAtom);
-  if (entry !== null && entry.threadKey !== threadKey) {
+  if (entry !== null && (entry.threadKey === null || !shown(entry.threadKey))) {
     appAtomRegistry.set(openThreadPullRequestDialogAtom, null);
   }
 });
@@ -92,7 +95,11 @@ export function triggerOpenThreadPullRequests(input: {
 
 export function OpenThreadPullRequestDialogHost() {
   const state = useAtomValue(openThreadPullRequestDialogAtom);
+  const view = useOwnerWindow();
   if (state === null) return null;
+  const threadRef = state.threadKey === null ? null : parseScopedThreadKey(state.threadKey);
+  if ((threadRef === null ? window : (threadPopoutWindow(threadRef) ?? window)) !== view)
+    return null;
   return (
     <OpenThreadPullRequestDialog
       key={state.key}

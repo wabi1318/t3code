@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
+  ctrlShiftPunctuationKey,
   duplicateSymbolLetterKey,
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
@@ -541,6 +542,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "chat.newLocal": msg("Chat: New Local"),
   "chat.newWithoutProject": msg("Chat: New Without Project"),
   "chat.find": msg("Chat: Find"),
+  "chat.citeSelection": msg("Chat: Cite Selection"),
   "chat.focusMain": msg("Chat: Focus Main"),
   "chat.focusSide": msg("Chat: Focus Side"),
   "sideChat.previous": msg("Side Chat: Previous"),
@@ -555,6 +557,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.next": msg("Thread: Next"),
   "thread.settle": msg("Thread: Settle"),
   "thread.pin": msg("Thread: Pin"),
+  "thread.popout": msg("Thread: Pop Out into Window"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
   "thread.delete": msg("Thread: Delete"),
@@ -624,13 +627,13 @@ function titleCaseCommandSegment(segment: string): string {
 }
 
 function recordedLayoutShortcutKey(
-  event: Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "altKey">,
+  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
   platform: string,
 ): string {
   const letterKey = duplicateSymbolLetterKey(event, getKeyboardLayoutMap());
   if (letterKey) return letterKey;
   const physicalKey = shortcutKeyFromEvent(event, platform);
-  const layoutKey = event.key.toLowerCase();
+  const layoutKey = ctrlShiftPunctuationKey(event) ?? event.key.toLowerCase();
   if (layoutKey.length !== 1 || (event.altKey && isMacPlatform(platform))) return physicalKey;
   // A non-Latin letter (Cyrillic, Greek, ...) stops matching once the user switches to a Latin layout.
   if (/^\p{L}$/u.test(layoutKey) && !/\p{Script=Latin}/u.test(layoutKey)) {
@@ -674,17 +677,24 @@ function normalizeShortcutKeyToken(key: string): string | null {
 }
 
 export function keybindingFromKeyboardEvent(
-  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
+    Partial<Pick<KeyboardEvent, "getModifierState">>,
   platform: string,
   options?: {
     readonly layoutCharacter?: boolean;
   },
 ): string | null {
-  const keyToken = normalizeShortcutKeyToken(
-    options?.layoutCharacter
-      ? recordedLayoutShortcutKey(event, platform)
-      : shortcutKeyFromEvent(event, platform),
-  );
+  const key = options?.layoutCharacter
+    ? recordedLayoutShortcutKey(event, platform)
+    : shortcutKeyFromEvent(event, platform);
+  // Matching resolves a dead letter key (US Mac Option+E) to its letter, except under AltGr off macOS.
+  const deadLetter =
+    key === "dead" &&
+    (event.altKey || event.metaKey || event.ctrlKey) &&
+    (isMacPlatform(platform) || !event.getModifierState?.("AltGraph"))
+      ? event.code.match(/^Key([A-Z])$/)?.[1]
+      : undefined;
+  const keyToken = normalizeShortcutKeyToken(deadLetter ?? key);
   if (!keyToken) return null;
 
   const parts: string[] = [];

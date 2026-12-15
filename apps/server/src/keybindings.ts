@@ -109,6 +109,7 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly alongside: KeybindingRule;
   readonly replace?: boolean;
   readonly rule: KeybindingRule;
+  readonly replaceAlongsideWith?: KeybindingRule;
 }> = [
   {
     id: "thread.previous:mod+shift+arrowup",
@@ -239,6 +240,20 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     replace: true,
     alongside: { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
     rule: { key: "mod+shift+o", command: "pullRequest.open", when: "!terminalFocus" },
+  },
+  // Saved configs keep the old Cmd+Shift+3/4 defaults, which macOS takes for screenshots; they
+  // would also outrank the new Mac rule as the shortcut the Usage page shows.
+  {
+    id: "usage.period.month:mod+alt+3",
+    alongside: { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen" },
+    rule: defaultKeybinding("usage.period.month", "mod+alt+3"),
+    replaceAlongsideWith: defaultKeybinding("usage.period.month", "mod+shift+3"),
+  },
+  {
+    id: "usage.period.quarter:mod+alt+4",
+    alongside: { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
+    rule: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
+    replaceAlongsideWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
   },
 ];
 
@@ -722,7 +737,15 @@ const make = Effect.gen(function* () {
         });
       }
       if (defaultsToAppend.length > 0 || replacedDefaults) {
-        yield* writeConfigAtomically([...defaultsToAppend, ...customConfig]);
+        const appendedReplacements = pendingLateDefaults.filter(
+          (late) => late.replaceAlongsideWith && defaultsToAppend.includes(late.rule),
+        );
+        const updatedConfig = customConfig.map(
+          (entry) =>
+            appendedReplacements.find((late) => isSameKeybindingRule(entry, late.alongside))
+              ?.replaceAlongsideWith ?? entry,
+        );
+        yield* writeConfigAtomically([...defaultsToAppend, ...updatedConfig]);
       }
       const settledLateDefaults = pendingLateDefaults.filter(
         (late) => !skippedDefaults.includes(late.rule),

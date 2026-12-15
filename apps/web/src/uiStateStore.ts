@@ -469,81 +469,64 @@ export function setProjectExpanded(
   };
 }
 
-export function reorderProjects(
-  state: UiState,
-  currentProjectOrder: readonly string[],
-  draggedProjectIds: readonly string[],
-  targetProjectIds: readonly string[],
-): UiState {
-  if (draggedProjectIds.length === 0) {
-    return state;
-  }
-  const draggedSet = new Set(draggedProjectIds);
-  const targetSet = new Set(targetProjectIds);
-  if (draggedProjectIds.every((id) => targetSet.has(id))) {
-    return state;
-  }
+type ProjectOrderGroup = {
+  readonly memberProjects: ReadonlyArray<{
+    readonly physicalProjectKey: string;
+    readonly workspaceRoot: string;
+  }>;
+};
 
-  const originalTargetIndex = currentProjectOrder.findIndex((id) => targetSet.has(id));
-  if (originalTargetIndex < 0) {
-    return state;
-  }
-
-  const projectOrder = [...currentProjectOrder];
-
-  const removed: string[] = [];
-  let draggedBeforeTarget = 0;
-  for (let i = projectOrder.length - 1; i >= 0; i--) {
-    if (draggedSet.has(projectOrder[i]!)) {
-      removed.unshift(projectOrder.splice(i, 1)[0]!);
-      if (i < originalTargetIndex) {
-        draggedBeforeTarget++;
-      }
-    }
-  }
-  if (removed.length === 0) {
-    return state;
-  }
-
-  const insertIndex = originalTargetIndex - Math.max(0, draggedBeforeTarget - 1);
-  projectOrder.splice(insertIndex, 0, ...removed);
-  return {
-    ...state,
-    projectOrder,
-  };
+/** The shown groups with the saved ones in the order saved last; unsaved ones keep their place. */
+function groupsInSavedOrder(state: UiState, groups: readonly ProjectOrderGroup[]) {
+  const positions = new Map(state.projectOrder.map((key, index) => [key, index]));
+  const positionOf = (group: ProjectOrderGroup) =>
+    Math.min(
+      ...group.memberProjects.map(
+        (member) =>
+          positions.get(member.physicalProjectKey) ??
+          positions.get(legacyProjectCwdPreferenceKey(member.workspaceRoot)) ??
+          Infinity,
+      ),
+    );
+  const isSaved = (group: ProjectOrderGroup) => positionOf(group) !== Infinity;
+  const saved = groups.filter(isSaved).toSorted((a, b) => positionOf(a) - positionOf(b));
+  let index = 0;
+  return groups.map((group) => (isSaved(group) ? saved[index++]! : group));
 }
 
 /**
- * Places the dragged projects before or after the target, as the drag on `shownProjectOrder`
- * did, within the order saved last. A move another window saved first then stays, and the same
- * drag saved twice gives the same order. Ids no shown project uses, such as keys from an older
- * version, are dropped from the order, as a fresh drag did before.
+ * Places the dragged groups before or after the target, as the drag on the shown `groups` did,
+ * within the order saved last. A move another window saved first then stays, and the same drag
+ * saved twice gives the same order.
  */
-export function reorderProjectsOnLatest(
+export function reorderProjects(
   state: UiState,
-  shownProjectOrder: readonly string[],
-  draggedProjectIds: readonly string[],
-  targetProjectIds: readonly string[],
+  groups: readonly ProjectOrderGroup[],
+  from: number | readonly number[],
+  to: number,
 ): UiState {
-  const dragged = new Set(draggedProjectIds);
-  const targets = new Set(targetProjectIds);
-  const shownTargetIndex = shownProjectOrder.findIndex((id) => targets.has(id));
-  if (shownTargetIndex < 0 || draggedProjectIds.every((id) => targets.has(id))) return state;
-  const placeAfter = shownProjectOrder.some(
-    (id, index) => index < shownTargetIndex && dragged.has(id),
+  const indices = new Set(typeof from === "number" ? [from] : from);
+  const dragged = groups.filter((_, index) => indices.has(index));
+  const target = groups[to];
+  if (dragged.length === 0 || indices.has(to) || !target) return state;
+  const placeAfter = groups.some((_, index) => index < to && indices.has(index));
+  const rest = groupsInSavedOrder(state, groups).filter((group) => !dragged.includes(group));
+  const members = rest
+    .toSpliced(rest.indexOf(target) + (placeAfter ? 1 : 0), 0, ...dragged)
+    .flatMap((group) => group.memberProjects);
+  const ordered = members.map((member) => member.physicalProjectKey);
+  // Upgrade only paths we can resolve. Offline projects keep their saved slots.
+  const byPath = new Map(
+    members.map((member) => [
+      legacyProjectCwdPreferenceKey(member.workspaceRoot),
+      member.physicalProjectKey,
+    ]),
   );
-  const shown = new Set(shownProjectOrder);
-  const order = [
-    ...state.projectOrder.filter((id) => shown.has(id)),
-    ...shownProjectOrder.filter((id) => !state.projectOrder.includes(id)),
-  ];
-  const moved = order.filter((id) => dragged.has(id));
-  const rest = order.filter((id) => !dragged.has(id));
-  const targetIndexes = rest.flatMap((id, index) => (targets.has(id) ? [index] : []));
-  if (moved.length === 0 || targetIndexes.length === 0) return state;
-  const insertAt = placeAfter ? targetIndexes.at(-1)! + 1 : targetIndexes[0]!;
-  const projectOrder = [...rest.slice(0, insertAt), ...moved, ...rest.slice(insertAt)];
-  return Equal.equals(projectOrder, state.projectOrder) ? state : { ...state, projectOrder };
+  const saved = new Set(state.projectOrder.map((key) => byPath.get(key) ?? key));
+  const loaded = new Set(ordered);
+  let index = 0;
+  const projectOrder = Array.from(saved, (key) => (loaded.has(key) ? ordered[index++]! : key));
+  return { ...state, projectOrder: projectOrder.concat(ordered.slice(index)) };
 }
 
 interface UiStateStore extends UiState {
@@ -554,9 +537,9 @@ interface UiStateStore extends UiState {
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (
-    currentProjectOrder: readonly string[],
-    draggedProjectIds: readonly string[],
-    targetProjectIds: readonly string[],
+    groups: readonly ProjectOrderGroup[],
+    from: number | readonly number[],
+    to: number,
   ) => void;
 }
 
@@ -580,10 +563,8 @@ export const useUiStateStore = create<UiStateStore>((set) => {
       change((state) => setPullRequestMergeMethod(state, method)),
     setProjectExpanded: (projectIds, expanded) =>
       change((state) => setProjectExpanded(state, projectIds, expanded)),
-    reorderProjects: (currentProjectOrder, draggedProjectIds, targetProjectIds) =>
-      change((state) =>
-        reorderProjectsOnLatest(state, currentProjectOrder, draggedProjectIds, targetProjectIds),
-      ),
+    reorderProjects: (groups, from, to) =>
+      change((state) => reorderProjects(state, groups, from, to)),
   };
 });
 

@@ -11,7 +11,6 @@ import {
   persistState,
   persistUiStateChanges,
   reorderProjects,
-  reorderProjectsOnLatest,
   setProjectExpanded,
   type UiState,
   useUiStateStore,
@@ -26,6 +25,15 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
     ...overrides,
+  };
+}
+
+function projectGroup(workspaceRoot: string, ...environments: string[]) {
+  return {
+    memberProjects: (environments.length > 0 ? environments : ["local"]).map((env) => ({
+      physicalProjectKey: `${env}:${workspaceRoot}`,
+      workspaceRoot,
+    })),
   };
 }
 
@@ -100,46 +108,36 @@ describe("uiStateStore pure functions", () => {
     ).toEqual({ "environment:one": "2026-02-25T10:59:59.999Z" });
   });
 
-  it("moves a project within the order saved last, keeping another window's move", () => {
+  it.each([
     // Another window moved c to the top after this one showed a, b, c.
-    const latest = makeUiState({ projectOrder: ["c", "a", "b"] });
+    ["keeps another window's move", ["local:c", "local:a", "local:b"], ["c", "b", "a"]],
+    [
+      "keeps the slot of a project that is not loaded",
+      ["local:gone", "local:a"],
+      ["gone", "b", "a", "c"],
+    ],
+  ])("moves a project within the order saved last: %s", (_name, projectOrder, expected) => {
+    const groups = [projectGroup("a"), projectGroup("b"), projectGroup("c")];
+    const once = reorderProjects(makeUiState({ projectOrder }), groups, 1, 0);
 
-    expect(reorderProjectsOnLatest(latest, ["a", "b", "c"], ["b"], ["a"]).projectOrder).toEqual([
-      "c",
-      "b",
-      "a",
-    ]);
+    expect(once.projectOrder).toEqual(expected.map((name) => `local:${name}`));
+    expect(reorderProjects(once, groups, 1, 0).projectOrder).toEqual(once.projectOrder);
   });
 
-  it("drops order keys no shown project uses when moving a project", () => {
-    const migrated = makeUiState({ projectOrder: ["legacy-project-cwd:/old", "a", "b"] });
+  it("gives the same order when the same drag past a project is saved twice", () => {
+    const groups = [projectGroup("a"), projectGroup("b")];
+    const once = reorderProjects(makeUiState(), groups, 0, 1);
 
-    expect(reorderProjectsOnLatest(migrated, ["a", "b"], ["b"], ["a"]).projectOrder).toEqual([
-      "b",
-      "a",
-    ]);
-  });
-
-  it("gives the same order when the same drag is saved twice", () => {
-    const once = reorderProjectsOnLatest(makeUiState(), ["a", "b"], ["a"], ["b"]);
-
-    expect(once.projectOrder).toEqual(["b", "a"]);
-    expect(reorderProjectsOnLatest(once, ["a", "b"], ["a"], ["b"]).projectOrder).toEqual([
-      "b",
-      "a",
-    ]);
+    expect(once.projectOrder).toEqual(["local:b", "local:a"]);
+    expect(reorderProjects(once, groups, 0, 1).projectOrder).toEqual(once.projectOrder);
   });
 
   it("moves grouped project members together", () => {
-    const keyALocal = "env-local:proj-a";
-    const keyARemote = "env-remote:proj-a";
-    const keyB = "env-local:proj-b";
-    const keyC = "env-local:proj-c";
-    const currentOrder = [keyALocal, keyARemote, keyB, keyC];
+    const groups = [projectGroup("a", "local", "remote"), projectGroup("b"), projectGroup("c")];
 
-    const next = reorderProjects(makeUiState(), currentOrder, [keyALocal, keyARemote], [keyC]);
+    const next = reorderProjects(makeUiState(), groups, 0, 2);
 
-    expect(next.projectOrder).toEqual([keyB, keyC, keyALocal, keyARemote]);
+    expect(next.projectOrder).toEqual(["local:b", "local:c", "local:a", "remote:a"]);
   });
 });
 

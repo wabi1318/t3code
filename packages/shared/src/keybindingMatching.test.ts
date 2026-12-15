@@ -83,6 +83,25 @@ describe("matchesKeybindingShortcut", () => {
     expect(matchesKeybindingShortcut(altGraph, ctrlAltEuro, "MacIntel")).toBe(true);
   });
 
+  it("rejects standalone AltGraph ASCII input for unmodified shortcuts off macOS", () => {
+    const getModifierState = (k: "AltGraph") => k === "AltGraph";
+    const bareL = shortcut("l");
+    const altGrL = event("l", { code: "KeyL", getModifierState });
+
+    expect(matchesKeybindingShortcut(altGrL, bareL, "Linux")).toBe(false);
+    expect(matchesKeybindingShortcut(altGrL, bareL, "Win32")).toBe(false);
+    expect(matchesKeybindingShortcut(event("l", { code: "KeyL" }), bareL, "Linux")).toBe(true);
+
+    const ctrlAltE = { ...shortcut("e"), ctrlKey: true, altKey: true };
+    const conflatedCtrlAltE = event("e", {
+      code: "KeyE",
+      ctrlKey: true,
+      altKey: true,
+      getModifierState,
+    });
+    expect(matchesKeybindingShortcut(conflatedCtrlAltE, ctrlAltE, "Win32")).toBe(true);
+  });
+
   it("matches the digit under an Option bracket on macOS, but keeps an Alt bracket elsewhere", () => {
     const alt = (key: string) => ({ ...shortcut(key), altKey: true });
     const optionBracket = event("[", { code: "Digit8", ctrlKey: true, altKey: true });

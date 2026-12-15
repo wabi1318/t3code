@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the shell installer in a temporary app directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the shell installer in a temporary app directory.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

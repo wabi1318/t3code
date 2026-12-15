@@ -195,6 +195,44 @@ function setup() {
   useGuideRunStore.setState(useGuideRunStore.getInitialState());
 }
 
+it("updates the PR branch from its base without merging the PR or bypassing write access", async () => {
+  setup();
+  shown.detail = {
+    ...detail,
+    mergeability: "mergeable",
+    baseComparison: "behind",
+    capabilities: {
+      ...detail.capabilities,
+      actions: ["update-branch"],
+      updateMethods: ["merge", "rebase"],
+    },
+    viewerPermissions: {
+      ...detail.viewerPermissions,
+      actions: ["update-branch"],
+      updateMethods: ["merge"],
+    },
+  };
+  command.mockResolvedValue({ _tag: "Success", value: undefined });
+  await using screen = await render(panel());
+  const update = screen.getByRole("button", { name: "Update branch", exact: true });
+  await expect.element(update).toBeVisible();
+  await update.click();
+  expect(command).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId,
+      input: expect.objectContaining({
+        number: 1,
+        repository: "owner/repo",
+        action: "update-branch",
+        updateMethod: "merge",
+      }),
+    }),
+  );
+  permissions.checkout = false;
+  await screen.rerender(panel());
+  await expect.element(update).not.toBeInTheDocument();
+});
+
 it.each([AuthSourceControlWriteScope, AuthOrchestrationOperateScope])(
   "disables conflict checkout when the connection loses %s",
   async (scope) => {

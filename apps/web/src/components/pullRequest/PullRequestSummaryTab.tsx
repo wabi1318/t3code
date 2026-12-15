@@ -6,6 +6,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   type EnvironmentId,
+  type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
@@ -32,6 +33,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 
@@ -40,6 +42,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
+import { markdownProseDirection } from "~/textDirection";
 import { LRUCache } from "~/lib/lruCache";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { RelativeTime } from "~/components/RelativeTime";
@@ -47,6 +50,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { formatFullTimestamp } from "~/timestampFormat";
 
 import { Button } from "../ui/button";
+import { Toggle } from "../ui/toggle";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
@@ -64,6 +68,7 @@ import {
   PullRequestCheckStatusIcon,
   pullRequestCheckStatusLabel,
   PullRequestLabelChip,
+  PullRequestReviewDecisionGlyph,
   PullRequestReviewOutcomeBadge,
   pullRequestReviewOutcomeLabel,
   PullRequestReviewOutcomeAvatarBadge,
@@ -377,7 +382,8 @@ function CollapsedComment({
           <CommentLocation comment={comment} thread={thread} />
           {!open && body ? (
             <CollapsibleTrigger
-              className="mt-2 block w-full truncate text-left text-xs text-muted-foreground hover:text-foreground"
+              dir={markdownProseDirection(body)}
+              className="mt-2 block w-full truncate text-start text-xs text-muted-foreground hover:text-foreground"
               onClick={() => statusTriggerRef.current?.focus({ preventScroll: true })}
             >
               {pullRequestCommentPreview(body, detail.provider)}
@@ -520,6 +526,177 @@ const COMMENT_FILTER_STORAGE_KEY = "t3code:pull-request-comment-filter:v1";
 const CommentFilterSchema = Schema.Struct({ bots: Schema.Boolean, resolved: Schema.Boolean });
 const DEFAULT_COMMENT_FILTER: typeof CommentFilterSchema.Type = { bots: false, resolved: false };
 
+function isFailedCheck(check: PullRequestCheck) {
+  return check.status === "failure" || check.status === "cancelled";
+}
+
+export function PullRequestChecksTab({
+  checks,
+  onFilterChange,
+  ...props
+}: ComponentProps<typeof PullRequestChecks> & { onFilterChange: () => void }) {
+  const gt = useGT();
+  const [running, setRunning] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (props.checksStale || checks.length === 0) {
+    return (
+      <div className="pt-3">
+        <PullRequestChecks {...props} checks={checks} />
+      </div>
+    );
+  }
+
+  const all = !running && !failed;
+  const visible = all
+    ? checks
+    : checks.filter(
+        (check) => (running && check.status === "pending") || (failed && isFailedCheck(check)),
+      );
+  const select = (showRunning: boolean, showFailed: boolean) => {
+    setRunning(showRunning);
+    setFailed(showFailed);
+    onFilterChange();
+  };
+
+  return (
+    <>
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-background py-2">
+        <Toggle
+          size="segmented"
+          variant="pill"
+          pressed={all}
+          onPressedChange={() => select(false, false)}
+        >
+          {gt({ context: "pull request filter" })`All`}
+          <span className="tabular-nums">{checks.length}</span>
+        </Toggle>
+        <Toggle
+          size="segmented"
+          variant="pill"
+          pressed={running}
+          onPressedChange={(next) => select(next, failed)}
+        >
+          {gt({ context: "check status" })`Running`}
+          <span className="tabular-nums">
+            {checks.filter((check) => check.status === "pending").length}
+          </span>
+        </Toggle>
+        <Toggle
+          size="segmented"
+          variant="pill"
+          pressed={failed}
+          onPressedChange={(next) => select(running, next)}
+        >
+          {gt({ context: "check status" })`Failed`}
+          <span className="tabular-nums">{checks.filter(isFailedCheck).length}</span>
+        </Toggle>
+      </div>
+      {visible.length > 0 ? (
+        <PullRequestChecks {...props} checks={visible} />
+      ) : (
+        <p role="status" className="px-2 py-2 text-xs text-muted-foreground">
+          <T>No matches found.</T>
+        </p>
+      )}
+    </>
+  );
+}
+
+function PullRequestChecks({
+  threadRef,
+  checks,
+  checksStale,
+  pendingFinding,
+  fixCheckLabel: requestedFixCheckLabel,
+  onFixFinding,
+  onRefreshChecks,
+}: {
+  threadRef: ScopedThreadRef | null;
+  checks: PullRequestDetailView["checks"];
+  checksStale: boolean;
+  pendingFinding?: string | null | undefined;
+  fixCheckLabel?: string | undefined;
+  onFixFinding?: ((finding: PullRequestFinding) => void) | undefined;
+  onRefreshChecks: () => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const fixCheckLabel =
+    requestedFixCheckLabel ?? gt({ context: "verb, fix a review finding" })`Fix`;
+  const openLink = useOpenLink(threadRef);
+  const openCheck = (url: string) => {
+    void openLink(url).catch((error: unknown) => {
+      console.error(error);
+      toastManager.add({ type: "error", title: m(msg("Unable to open check details")) });
+    });
+  };
+
+  return (
+    <>
+      {checksStale ? (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            <T>Check details are out of date.</T>
+          </span>
+          <Button size="xs" variant="ghost" onClick={onRefreshChecks}>
+            <T context="verb, button">Refresh</T>
+          </Button>
+        </div>
+      ) : checks.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          <T>No checks reported.</T>
+        </p>
+      ) : (
+        checks.map(
+          (
+            check,
+            index,
+          ) => /* oxlint-disable react/no-array-index-key -- Check names and URLs can repeat; these status rows have no local state. */ {
+              const finding = { kind: "check", check } as const;
+              const failing = isFailedCheck(check);
+              return (
+                <div
+                  key={`${index}:${check.name}:${check.url ?? ""}`}
+                  className="group flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60"
+                >
+                  <button
+                    type="button"
+                    disabled={!check.url}
+                    onClick={() => check.url && openCheck(check.url)}
+                    className={cn(
+                      "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
+                      check.url ? "cursor-pointer" : "cursor-default",
+                    )}
+                  >
+                    <PullRequestCheckStatusIcon status={check.status} />
+                    <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {pullRequestCheckStatusLabel(check, resolve)}
+                    </span>
+                  </button>
+                  {onFixFinding && failing ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      className="shrink-0"
+                      disabled={pendingFinding !== null && pendingFinding !== undefined}
+                      onClick={() => onFixFinding(finding)}
+                    >
+                      <HammerIcon className="size-3" />
+                      {pendingFinding === pullRequestFindingKey(finding)
+                        ? gt`Preparing...`
+                        : fixCheckLabel}
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            } /* oxlint-enable react/no-array-index-key */,
+        )
+      )}
+    </>
+  );
+}
+
 // Memoized: it renders every comment, and the panel re-renders on each query state change.
 export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   revealUrl,
@@ -566,8 +743,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const gt = useGT();
   const resolve = useMessages();
   const fixFindingLabel = requestedFixFindingLabel ?? gt`Fix in a thread`;
-  const fixCheckLabel =
-    requestedFixCheckLabel ?? gt({ context: "verb, fix a review finding" })`Fix`;
   const terminology = sourceControlClients.get(detail.provider).changeRequest;
   const viewKey = `${environmentId}:${detail.url}`;
   const rememberView = (patch: Partial<SummaryView>) => {
@@ -664,14 +839,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       })),
   ];
 
-  const openLink = useOpenLink(threadRef);
-  const openCheck = (url: string) => {
-    void openLink(url).catch((error: unknown) => {
-      console.error(error);
-      toastManager.add({ type: "error", title: m(msg("Unable to open check details")) });
-    });
-  };
-
   const update = useAtomCommand(pullRequestEnvironment.update, { reportFailure: false });
   const updateComment = useAtomCommand(pullRequestEnvironment.updateComment, {
     reportFailure: false,
@@ -699,12 +866,10 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const location = parsePullRequestAnchor(revealUrl);
-  const nextChecksReveal = location?.kind === "checks" ? 1 : 0;
   const nextDescriptionReveal = location?.kind === "summary" && location.anchor !== "top" ? 1 : 0;
   const [reveals, setReveals] = useState(() => ({
     viewKey,
     seenRevealUrl: revealUrl,
-    checks: nextChecksReveal,
     description: nextDescriptionReveal,
   }));
   const currentReveals =
@@ -712,19 +877,16 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       ? {
           viewKey,
           seenRevealUrl: revealUrl,
-          checks: nextChecksReveal,
           description: nextDescriptionReveal,
         }
       : reveals.seenRevealUrl !== revealUrl
         ? {
             viewKey,
             seenRevealUrl: revealUrl,
-            checks: reveals.checks + nextChecksReveal,
             description: reveals.description + nextDescriptionReveal,
           }
         : reveals;
   if (currentReveals !== reveals) setReveals(currentReveals);
-  const checksReveals = currentReveals.checks;
   const descriptionReveals = currentReveals.description;
   const stopHolding = useRef<(() => void) | null>(null);
   // A restore clamped by content still loading must not overwrite the saved position.
@@ -733,9 +895,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     const root = scrollRef.current;
     if (revealUrl === undefined || !root) return;
     let target: HTMLElement | null | undefined;
-    if (location?.kind === "checks") {
-      target = root.querySelector<HTMLElement>('[data-pull-request-summary-section="checks"]');
-    } else if (location?.kind === "summary") {
+    if (location?.kind === "summary") {
       if (location.anchor === "top") {
         stopHolding.current?.();
         root.scrollTop = 0;
@@ -765,7 +925,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   useEffect(() => {
     revealSummary();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retries once the description markdown renders, including after its editor closes
-  }, [revealUrl, description, checksReveals, descriptionReveals, editingDescription]);
+  }, [revealUrl, description, descriptionReveals, editingDescription]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts a remounted Summary back at the scroll position it left, before paint
   useLayoutEffect(() => {
     const scrollTop = summaryViewByScopeKey.get(viewKey)?.scrollTop ?? 0;
@@ -992,11 +1152,11 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
         <div className="space-y-2">
           <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Reviewers`}>
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {reviewerEntries.length === 0 ? (
+              {reviewerEntries.length === 0 && !detail.reviewDecision ? (
                 <span className="text-muted-foreground">
                   <T context="no reviewers">None</T>
                 </span>
-              ) : (
+              ) : reviewerEntries.length > 0 ? (
                 <span className="flex items-center -space-x-1">
                   {reviewerEntries.map((entry) => {
                     const login = entry.actor?.login ?? "ghost";
@@ -1050,7 +1210,10 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                     );
                   })}
                 </span>
-              )}
+              ) : null}
+              {detail.reviewDecision ? (
+                <PullRequestReviewDecisionGlyph decision={detail.reviewDecision} labeled />
+              ) : null}
               {/* Azure DevOps accepts reviewers but cannot list candidates. */}
               {detail.capabilities.reviewers.request &&
               detail.capabilities.reviewers.listCandidates ? (
@@ -1171,68 +1334,16 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
         title={gt({ context: "CI checks section" })`Checks`}
         name="checks"
         defaultOpen={false}
-        revealCount={checksReveals}
       >
-        {checksStale ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>
-              <T>Check details are out of date.</T>
-            </span>
-            <Button size="xs" variant="ghost" onClick={onRefreshChecks}>
-              <T context="verb, button">Refresh</T>
-            </Button>
-          </div>
-        ) : detail.checks.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            <T>No checks reported.</T>
-          </p>
-        ) : (
-          detail.checks.map(
-            (
-              check,
-              index,
-            ) => /* oxlint-disable react/no-array-index-key -- Check names and URLs can repeat; these status rows have no local state. */ {
-                const finding = { kind: "check", check } as const;
-                const failing = check.status === "failure" || check.status === "cancelled";
-                return (
-                  <div
-                    key={`${index}:${check.name}:${check.url ?? ""}`}
-                    className="group flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60"
-                  >
-                    <button
-                      type="button"
-                      disabled={!check.url}
-                      onClick={() => check.url && openCheck(check.url)}
-                      className={cn(
-                        "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
-                        check.url ? "cursor-pointer" : "cursor-default",
-                      )}
-                    >
-                      <PullRequestCheckStatusIcon status={check.status} />
-                      <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {pullRequestCheckStatusLabel(check, resolve)}
-                      </span>
-                    </button>
-                    {onFixFinding && failing ? (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        className="shrink-0"
-                        disabled={pendingFinding !== null && pendingFinding !== undefined}
-                        onClick={() => onFixFinding(finding)}
-                      >
-                        <HammerIcon className="size-3" />
-                        {pendingFinding === pullRequestFindingKey(finding)
-                          ? gt`Preparing...`
-                          : fixCheckLabel}
-                      </Button>
-                    ) : null}
-                  </div>
-                );
-              } /* oxlint-enable react/no-array-index-key */,
-          )
-        )}
+        <PullRequestChecks
+          threadRef={threadRef}
+          checks={detail.checks}
+          checksStale={checksStale}
+          pendingFinding={pendingFinding}
+          fixCheckLabel={requestedFixCheckLabel}
+          onFixFinding={onFixFinding}
+          onRefreshChecks={onRefreshChecks}
+        />
       </PullRequestSection>
 
       <PullRequestSection

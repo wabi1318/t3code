@@ -10,6 +10,8 @@ import {
   AuthSourceControlWriteScope,
   SourceControlProviderKind,
   type ProjectId,
+  type PullRequestChangeBreakdown,
+  type PullRequestRef,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -99,7 +101,15 @@ import {
   useVcsInitAction,
   useVcsPullAction,
 } from "../state/sourceControlActions";
-import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
+import { useProjects, useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
+import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
+import {
+  linkedThreadPullRequestReference,
+  pullRequestEnvironment,
+  useSharedPullRequestSummary,
+} from "~/state/pullRequests";
+import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
+import { resolveDisplayedThreadPr } from "./ThreadStatusIndicators";
 import { useProjectClone } from "~/state/projectClones";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
@@ -176,6 +186,7 @@ interface GitActionsControlProps extends GitActionsViewProps {
   quietUntilWork?: boolean;
   /** The ref the Changes row compares against, when the viewer picked one. */
   changesBaseRef?: string | null;
+  pullRequestChanges?: PullRequestChanges | null;
 }
 
 interface ThreadGitActionsControlProps extends GitActionsViewProps {
@@ -990,6 +1001,142 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   );
 }
 
+function ChangesRow({
+  changesBaseLabel,
+  pullRequestNumber,
+  changesTotals,
+  changesBreakdown,
+  onOpenChanges,
+  onIntent,
+}: {
+  changesBaseLabel?: string | null;
+  pullRequestNumber?: number;
+  changesTotals: { insertions: number; deletions: number };
+  changesBreakdown: PullRequestChangeBreakdown;
+  onOpenChanges: (() => void) | undefined;
+  onIntent?: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ThreadDetailsControl
+            type="button"
+            variant="ghost"
+            size="sm"
+            part="row"
+            disabled={!onOpenChanges}
+            onClick={onOpenChanges}
+            onPointerEnter={onIntent}
+            onFocus={onIntent}
+          />
+        }
+      >
+        <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="shrink-0">
+            <T>Changes</T>{" "}
+          </span>
+          {pullRequestNumber !== undefined ? (
+            <span className="min-w-0 truncate font-normal text-muted-foreground">
+              #{pullRequestNumber}{" "}
+            </span>
+          ) : changesBaseLabel ? (
+            <SharedTooltipTrigger
+              render={
+                <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
+              }
+              label={changesBaseLabel}
+              className="max-w-96 break-words"
+            >
+              {changesBaseLabel}{" "}
+            </SharedTooltipTrigger>
+          ) : null}
+          <span
+            role="group"
+            aria-label={gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`}
+            className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
+          >
+            <span
+              aria-hidden="true"
+              className={
+                changesTotals.insertions ? "text-diff-addition-foreground" : "text-muted-foreground"
+              }
+            >
+              +{formatDiffCount(changesTotals.insertions)}
+            </span>
+            <span
+              aria-hidden="true"
+              className={
+                changesTotals.deletions ? "text-diff-deletion-foreground" : "text-muted-foreground"
+              }
+            >
+              -{formatDiffCount(changesTotals.deletions)}
+            </span>
+          </span>
+        </span>
+      </TooltipTrigger>
+      {changesBreakdown && (changesTotals.insertions > 0 || changesTotals.deletions > 0) ? (
+        // Base UI fixes the popup width on open; remeasure when the breakdown changes.
+        <TooltipPopup key={JSON.stringify(changesBreakdown)} side="bottom">
+          <ChangeBreakdownGrid
+            breakdown={changesBreakdown}
+            total={{ additions: changesTotals.insertions, deletions: changesTotals.deletions }}
+          />
+        </TooltipPopup>
+      ) : null}
+    </Tooltip>
+  );
+}
+
+interface PullRequestChanges {
+  reference: PullRequestRef;
+  url: string;
+  additions: number | undefined;
+  deletions: number | undefined;
+}
+
+function PullRequestChangesRow({
+  threadRef,
+  reference,
+  url,
+  additions,
+  deletions,
+}: PullRequestChanges & { threadRef: ScopedThreadRef }) {
+  const [requested, setRequested] = useState(false);
+  const breakdown = useEnvironmentQuery(
+    requested
+      ? pullRequestEnvironment.changeBreakdown({
+          environmentId: threadRef.environmentId,
+          input: reference,
+        })
+      : null,
+  );
+  if (additions === undefined || deletions === undefined) return null;
+  return (
+    <ChangesRow
+      pullRequestNumber={reference.number}
+      changesTotals={{ insertions: additions, deletions }}
+      changesBreakdown={breakdown.data}
+      onIntent={() => setRequested(true)}
+      onOpenChanges={() => {
+        const root = url.split(/[?#]/, 1)[0]!.replace(/\/$/, "");
+        const revealUrl = /\/pullrequest\/\d+$/i.test(root) ? `${root}?_a=files` : `${root}/files`;
+        useRightPanelStore.getState().openPullRequest(rightPanelHostRef(threadRef), {
+          projectId: reference.projectId,
+          repository: reference.repository,
+          number: reference.number,
+          ...(reference.host ? { host: reference.host } : {}),
+          url,
+          detailTab: "code",
+          revealUrl,
+        });
+      }}
+    />
+  );
+}
+
 // Local state belongs to one checkout; a new key drops it when the target changes.
 export const GitActionsControl = memo(function GitActionsControl(props: GitActionsControlProps) {
   const checkoutKey = JSON.stringify([
@@ -1007,6 +1154,7 @@ function CheckoutGitActionsControl({
   branchFollower,
   quietUntilWork = false,
   changesBaseRef = null,
+  pullRequestChanges,
   compact = false,
   showActions = true,
   showChanges = true,
@@ -1072,9 +1220,9 @@ function CheckoutGitActionsControl({
   // Same input and workspace revision as the Diff panel's branch query, so both read one
   // cached result, under the same status detail.
   const changesStatusRevision = branchChangesStatusRevision(gitStatusForActions) ?? null;
+  const showBranchChanges = showChanges && isRepo && !pullRequestChanges;
   const changesPreview = useEnvironmentQuery(
-    showChanges &&
-      isRepo &&
+    showBranchChanges &&
       canReadFiles &&
       changesStatusRevision !== null &&
       activeEnvironmentId !== null &&
@@ -1764,74 +1912,20 @@ function CheckoutGitActionsControl({
         </div>
       )}
 
-      {showChanges && isRepo && !quietEmptyDraft ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ThreadDetailsControl
-                type="button"
-                variant="ghost"
-                size="sm"
-                part="row"
-                disabled={!onOpenChanges}
-                onClick={onOpenChanges}
-              />
-            }
-          >
-            <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-              <span className="shrink-0">
-                <T>Changes</T>
-              </span>
-              {changesBaseLabel ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
-                  }
-                  label={changesBaseLabel}
-                  className="max-w-96 break-words"
-                >
-                  {changesBaseLabel}
-                </SharedTooltipTrigger>
-              ) : null}
-              <span
-                role="group"
-                aria-label={gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`}
-                className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
-              >
-                <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.insertions
-                      ? "text-diff-addition-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  +{formatDiffCount(changesTotals.insertions)}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.deletions
-                      ? "text-diff-deletion-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  -{formatDiffCount(changesTotals.deletions)}
-                </span>
-              </span>
-            </span>
-          </TooltipTrigger>
-          {changesBreakdown && (changesTotals.insertions > 0 || changesTotals.deletions > 0) ? (
-            // Base UI fixes the popup width on open; remeasure when the breakdown changes.
-            <TooltipPopup key={JSON.stringify(changesBreakdown)} side="bottom">
-              <ChangeBreakdownGrid
-                breakdown={changesBreakdown}
-                total={{ additions: changesTotals.insertions, deletions: changesTotals.deletions }}
-              />
-            </TooltipPopup>
-          ) : null}
-        </Tooltip>
+      {showChanges && isRepo && activeThreadRef && pullRequestChanges ? (
+        <PullRequestChangesRow
+          key={pullRequestChanges.url}
+          threadRef={activeThreadRef}
+          {...pullRequestChanges}
+        />
+      ) : null}
+      {showBranchChanges && !quietEmptyDraft ? (
+        <ChangesRow
+          changesBaseLabel={changesBaseLabel}
+          changesTotals={changesTotals}
+          changesBreakdown={changesBreakdown}
+          onOpenChanges={onOpenChanges}
+        />
       ) : null}
 
       <Dialog
@@ -1860,8 +1954,8 @@ function CheckoutGitActionsControl({
                 <span className="text-muted-foreground">
                   <T context="git branch">Branch</T>
                 </span>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="font-medium">
+                <span className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="min-w-0 font-medium wrap-anywhere">
                     {commitFilesStatus?.refName ?? gt`(detached HEAD)`}
                   </span>
                   {commitDialogIsDefaultRef && (
@@ -2028,6 +2122,7 @@ function CheckoutGitActionsControl({
                 <T>Commit message (optional)</T>
               </p>
               <Textarea
+                dir="auto"
                 value={dialogCommitMessage}
                 onChange={(event) => setDialogCommitMessage(event.target.value)}
                 placeholder={gt`Leave empty to auto-generate`}
@@ -2173,6 +2268,41 @@ export default function ThreadGitActionsControl({
     RUNNING_SOURCE_CONTROL_ACTIONS,
   );
 
+  // The thread can link a PR from a different checkout. Its totals and file breakdown
+  // must come from that PR, never from the Git actions target.
+  const projects = useProjects();
+  const links = activeServerThreadShell?.pullRequests;
+  const currentLink = resolveThreadCurrentPullRequestLink(links ?? []);
+  const branchPr = currentLink
+    ? null
+    : resolveDisplayedThreadPr({
+        threadBranch: activeServerThreadShell?.branch ?? gitStatus?.refName ?? null,
+        gitStatus,
+        pullRequests: links,
+      });
+  const url = currentLink?.url ?? branchPr?.url;
+  const identity =
+    currentLink ?? (url ? sourceControlClients.parseChangeRequestUrl(url)?.link : null);
+  const reference =
+    view.showChanges !== false && identity && activeThreadRef && activeServerThreadShell
+      ? linkedThreadPullRequestReference(
+          projects,
+          activeThreadRef.environmentId,
+          activeServerThreadShell.projectId,
+          identity,
+        )
+      : null;
+  const summary = useSharedPullRequestSummary(activeEnvironmentId, reference, {
+    restoreDetail: true,
+  });
+  const snapshot = currentLink?.snapshot;
+  const counts =
+    summary?.additions !== undefined && summary.deletions !== undefined ? summary : snapshot;
+  const pullRequestChanges =
+    reference && url && (summary?.state ?? snapshot?.state ?? branchPr?.state) === "open"
+      ? { reference, url, additions: counts?.additions, deletions: counts?.deletions }
+      : null;
+
   const persistThreadBranchSync = (branch: string | null, manualSelection = false) => {
     if (!activeThreadRef) {
       return;
@@ -2269,6 +2399,7 @@ export default function ThreadGitActionsControl({
       }}
       quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}
       changesBaseRef={changesBaseRef}
+      pullRequestChanges={pullRequestChanges}
     />
   );
 }

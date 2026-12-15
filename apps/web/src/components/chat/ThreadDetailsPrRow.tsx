@@ -8,7 +8,12 @@ import { preloadPullRequestDetailPanel } from "./rightPanelSurfacePreload";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, PullRequestRef } from "@t3tools/contracts";
+import {
+  AuthSourceControlWriteScope,
+  type EnvironmentId,
+  type ProjectId,
+  type PullRequestRef,
+} from "@t3tools/contracts";
 import {
   ArrowUpRightIcon,
   ExternalLinkIcon,
@@ -16,6 +21,7 @@ import {
   EyeOffIcon,
   FileDiffIcon,
   GitBranchIcon,
+  RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
@@ -27,6 +33,7 @@ import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { useServerConfigs } from "~/state/entities";
+import { useEnvironmentScope } from "~/state/session";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useUiStateStore } from "~/uiStateStore";
 import {
@@ -41,6 +48,7 @@ import {
   classifyPullRequestChecks,
   describePullRequestChecks,
   isPullRequestConflicting,
+  resolveBaseFreshness,
   resolvePullRequestMergeMethod,
   allowedPullRequestMergeMethods,
   resolveThreadPanelPullRequestAction,
@@ -78,6 +86,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { textDirection } from "~/textDirection";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -121,6 +130,7 @@ export function ThreadDetailsPrRow({
   const gt = useGT();
   const m = useMessages();
   const serverConfigs = useServerConfigs();
+  const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const supportsPullRequests = serverConfigs.get(environmentId) !== undefined;
   const repository = sourceControlClients.repositorySelector(project?.repositoryIdentity);
   const reference: PullRequestRef | null =
@@ -180,7 +190,8 @@ export function ThreadDetailsPrRow({
     // The row shows no diff, so a merge lands the head it had when the confirmation opened.
     headSha: armedMergeHead ?? detail?.headSha,
     terminology,
-    onSuccess: () => {
+    onSuccess: (action) => {
+      if (action === "update-branch") detailQuery.refresh();
       checksQuery.refresh();
       onActed?.();
     },
@@ -202,6 +213,11 @@ export function ThreadDetailsPrRow({
   if (confirmingMerge && rowAction !== "merge") {
     setConfirmingMerge(false);
   }
+  const canUpdateBranch =
+    canWriteSourceControl &&
+    reference !== null &&
+    detail !== null &&
+    resolveBaseFreshness(detail)?.methods.includes("merge");
   const conflicting = isPullRequestConflicting(detail);
   const checksState = detail === null ? "none" : classifyPullRequestChecks(detail.checks);
   const checksRollup = detail === null ? null : pullRequestChecksState(detail.checks);
@@ -349,7 +365,12 @@ export function ThreadDetailsPrRow({
           label: (
             <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
               <div className="flex min-w-0 items-baseline gap-1.5 text-xs leading-none">
-                <span className="min-w-0 truncate font-medium text-foreground">{detail.title}</span>
+                <span
+                  className="min-w-0 truncate font-medium text-foreground"
+                  dir={textDirection(detail.title)}
+                >
+                  {detail.title}
+                </span>
                 <span className="shrink-0 text-muted-foreground">#{detail.number}</span>
               </div>
               <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">
@@ -545,8 +566,8 @@ export function ThreadDetailsPrRow({
       </SharedTooltipTrigger>
     ) : null;
 
-  // The title row wraps to two lines; a conventional-commit prefix eats most of one line.
-  const openRow = (text: string, part: "row" | "primary", wrap = false) => (
+  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  const openRow = (text: string, part: "row" | "primary" | "heading") => (
     <SharedTooltipTrigger
       {...rowTooltip}
       render={
@@ -554,7 +575,8 @@ export function ThreadDetailsPrRow({
           type="button"
           variant="ghost"
           size="sm"
-          part={wrap ? "title" : part}
+          part={part}
+          className={part === "heading" && !showChecks ? "min-h-8" : undefined}
           aria-label={openAriaLabel}
           onPointerEnter={preloadPullRequestDetailPanel}
           onFocus={preloadPullRequestDetailPanel}
@@ -564,20 +586,21 @@ export function ThreadDetailsPrRow({
       }
     >
       {icon}
-      <span
-        className={cn(
-          "min-w-0 flex-1 text-left",
-          wrap
-            ? "line-clamp-2 whitespace-normal leading-4.5"
-            : cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
-        )}
-      >
-        {text}
-      </span>
+      {part === "heading" ? (
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="shrink-0 tabular-nums">#{number}</span>
+          <span className="truncate" dir={textDirection(text)}>
+            {text}
+          </span>
+        </span>
+      ) : (
+        <span className={cn("min-w-0 flex-1 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          {text}
+        </span>
+      )}
     </SharedTooltipTrigger>
   );
 
-  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
   const showMetadata = detail !== null && (showChecks || trailingAction !== null || watching);
   const externalUrl = url ?? detail?.url ?? pr?.url;
   const externalHost = externalUrl && sourceControlClients.findByChangeRequestUrl(externalUrl);
@@ -603,44 +626,40 @@ export function ThreadDetailsPrRow({
 
   return (
     <>
-      {showMetadata ? (
-        <div className="pb-1.5">
-          {openRow(detail.title, "row", true)}
-          <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground">
-            <span aria-hidden className="me-1 shrink-0 tabular-nums">
-              #{number}
-            </span>
+      {detail !== null && showMetadata ? (
+        <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-end gap-x-2 pe-1">
+          <div className="flex min-w-0 grow basis-36 flex-col">
+            {openRow(detail.title, "heading")}
             {showChecks && checksRollup !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}
                 checks={detail.checks}
-                variant="count"
-                render={<ThreadDetailsControl part="meta" className="min-w-0 shrink" />}
+                variant="summary"
+                render={<ThreadDetailsControl part="checks" />}
               />
             ) : null}
-            {watchControl("icon")}
-            {externalControl}
-            <span className="flex-1" />
-            {trailingAction ? (
-              <SharedTooltipTrigger
-                render={
-                  <ThreadDetailsControl
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    part="meta"
-                    tone={trailingAction.destructive ? "destructive" : "primary"}
-                    disabled={actionPending || handoff !== null}
-                    onClick={trailingAction.onClick}
-                  />
-                }
-                label={trailingAction.tooltip}
-              >
-                {trailingAction.pending ? trailingAction.pendingLabel : trailingAction.label}
-                {trailingAction.suffix}
-              </SharedTooltipTrigger>
-            ) : null}
           </div>
+          {watchControl("icon")}
+          {externalControl}
+          {trailingAction ? (
+            <SharedTooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  part="meta"
+                  tone={trailingAction.destructive ? "destructive" : "primary"}
+                  disabled={actionPending || handoff !== null}
+                  onClick={trailingAction.onClick}
+                />
+              }
+              label={trailingAction.tooltip}
+            >
+              {trailingAction.pending ? trailingAction.pendingLabel : trailingAction.label}
+              {trailingAction.suffix}
+            </SharedTooltipTrigger>
+          ) : null}
         </div>
       ) : watching || externalControl !== null ? (
         <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
@@ -652,6 +671,22 @@ export function ThreadDetailsPrRow({
       ) : (
         openRow(label, "row")
       )}
+      {canUpdateBranch ? (
+        <ThreadDetailsControl
+          variant="ghost"
+          size="sm"
+          part="row"
+          disabled={actionPending || handoff !== null}
+          onClick={() => void perform("update-branch", undefined, "merge")}
+        >
+          {pendingAction === "update-branch" ? (
+            <Spinner />
+          ) : (
+            <RefreshCwIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          )}
+          <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{gt`Update branch`}</span>
+        </ThreadDetailsControl>
+      ) : null}
       {rowAction === "merge" ? (
         <AlertDialog open={confirmingMerge} onOpenChange={(open) => setConfirmingMerge(open)}>
           <AlertDialogPopup>
