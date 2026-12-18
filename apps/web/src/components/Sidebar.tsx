@@ -51,6 +51,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
+import { keepsEmptyProjectFolder } from "@t3tools/client-runtime/state/home-project-scopes";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -499,7 +500,7 @@ function useSidebarThreads(input: {
   readonly departingThreadKey: string | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
-  // Keeps folders with no active threads, so an unarchived or filtered-to project can start one.
+  // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
   const {
@@ -1461,7 +1462,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) => scopedProjectGroups.length > 0 || !group.archived,
+    keepEmptyFolders: (group) => keepsEmptyProjectFolder(group, scopedProjectGroups.length > 0),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -2543,7 +2544,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           },
         ];
       });
-    // Boring mode keeps unarchived projects and one the user filtered to, so each can start a thread.
+    // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
     if (
       !hasProjectFolders &&
       pinnedThreads.length +
