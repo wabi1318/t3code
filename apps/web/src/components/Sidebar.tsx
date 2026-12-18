@@ -51,6 +51,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
+import { keepsEmptyProjectFolder } from "@t3tools/client-runtime/state/home-project-scopes";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -1461,8 +1462,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    keepEmptyFolders: (group) => keepsEmptyProjectFolder(group, scopedProjectGroups.length > 0),
   });
 
   const setThreadGroups = useSetThreadGroups();
