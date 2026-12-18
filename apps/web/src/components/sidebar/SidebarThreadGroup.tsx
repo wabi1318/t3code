@@ -129,8 +129,9 @@ export const outlineGroupId = (rowId: string) => /^group:[a-z]+:(.+)$/.exec(rowI
 /** The section a heading's row id lists in. */
 export const outlineSection = (rowId: string) => /^group:([a-z]+):/.exec(rowId)?.[1];
 
-// Snoozed and Settled hold threads set aside, so their groups start collapsed.
-const startsCollapsed = (section: SidebarSection) => section === "snoozed" || section === "settled";
+// Later, Snoozed and Settled hold threads set aside, so their groups start collapsed.
+const startsCollapsed = (section: SidebarSection) =>
+  section === "later" || section === "snoozed" || section === "settled";
 
 // A saved key is a group toggled away from how its section starts. Pinned and Active cannot
 // list the same group together, so sharing the bare group id preserves the state across
@@ -249,7 +250,7 @@ export function SidebarThreadGroup(props: {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
   const settled = section === "settled";
-  const snoozed = section === "snoozed";
+  const snoozed = section === "snoozed" || section === "later";
   // Pinning promotes snoozed and settled threads, so those sections do not offer it.
   const pinnable = !settled && !snoozed;
   const m = useMessages();

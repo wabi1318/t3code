@@ -1,4 +1,4 @@
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewThreads } from "../threadRowPreviewThreads.ts";
@@ -8,8 +8,10 @@ import {
   buildThreadListV2ListItems,
   changeThreadSwipe,
   DEFAULT_THREAD_SWIPES,
+  partitionThreadList,
   resolveThreadSwipeButtons,
 } from "./threadList.ts";
+import { INDEFINITE_SNOOZE_UNTIL } from "./threadSettled.ts";
 
 const NOW = "2026-06-02T00:00:00.000Z";
 const [pinned, active, working, settledOpen, settledOther] = previewThreads({
@@ -91,4 +93,29 @@ describe("buildThreadListV2Items", () => {
       settledOpen!.id,
     ]);
   });
+});
+
+it("lists snoozes with no wake time as Later, newest first, without taking them out of Snoozed", () => {
+  // From the finished sample: a thread asking a question would wake from its snooze.
+  const setAside = (id: string, snoozedAt: string, snoozedUntil = INDEFINITE_SNOOZE_UNTIL) => ({
+    ...working!,
+    id: ThreadId.make(id),
+    snoozedAt,
+    snoozedUntil,
+  });
+  const partition = partitionThreadList({
+    threads: [
+      setAside("later-old", "2026-06-01T01:00:00.000Z"),
+      setAside("timed", "2026-06-01T03:00:00.000Z", "2026-06-03T00:00:00.000Z"),
+      setAside("later-new", "2026-06-01T02:00:00.000Z"),
+    ],
+    now: NOW,
+  });
+  expect(partition.laterThreads.map((thread) => thread.id)).toEqual(["later-new", "later-old"]);
+  expect(partition.snoozedThreads.map((thread) => thread.id)).toEqual([
+    "timed",
+    "later-old",
+    "later-new",
+  ]);
+  expect(partition.nextSnoozeWakeAt).toBe("2026-06-03T00:00:00.000Z");
 });

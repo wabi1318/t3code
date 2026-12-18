@@ -16,7 +16,7 @@ import {
   type ThreadSearchShell,
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, isIndefiniteSnooze } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -68,6 +68,17 @@ function sortSnoozedThreads<T extends { readonly snoozedUntil?: string | null | 
     (left, right) =>
       firstValidTimestampMs(left.snoozedUntil ?? null) -
       firstValidTimestampMs(right.snoozedUntil ?? null),
+  );
+}
+
+/** Newest first, as the board's Later column lists them, so a note just saved shows at the top. */
+function sortLaterThreads<T extends { readonly snoozedAt?: string | null | undefined }>(
+  threads: readonly T[],
+): T[] {
+  return [...threads].sort(
+    (left, right) =>
+      firstValidTimestampMs(right.snoozedAt ?? null) -
+      firstValidTimestampMs(left.snoozedAt ?? null),
   );
 }
 
@@ -208,6 +219,8 @@ export interface ThreadListPartition<T> {
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
+  /** The snoozed threads with no wake time, newest first, for a list that shows them apart. */
+  readonly laterThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
@@ -282,6 +295,14 @@ export function partitionThreadList<T extends PartitionableThread>(
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
+  const laterThreads = adjacentGroupMembers(
+    sortLaterThreads(
+      snoozed.filter(
+        (thread) => thread.snoozedUntil != null && isIndefiniteSnooze(thread.snoozedUntil),
+      ),
+    ),
+    true,
+  );
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
   const settledThreads = (input.sortSettled ?? sortSettledThreads)(settled);
   // Read before grouping: listing groups first can put a later wake on the first row.
@@ -294,6 +315,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     activeThreads,
     workingThreads,
     snoozedThreads,
+    laterThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
@@ -349,9 +371,12 @@ export interface DeriveThreadListShelvesInput<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
 > {
   readonly workingThreads: readonly T[];
+  /** A Later shelf, for a list that shows one; its threads are then left out of `snoozedThreads`. */
+  readonly laterThreads?: readonly T[];
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly workingShelfExpanded: boolean;
+  readonly laterShelfExpanded?: boolean;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly workingRouteThreadKey: string | null;
@@ -365,9 +390,11 @@ export interface DerivedThreadListShelves<T> {
   readonly listedSettledThreads: readonly T[];
   readonly visibleSettledThreads: readonly T[];
   readonly renderedSettledThreads: readonly T[];
+  readonly visibleLaterThreads: readonly T[];
   readonly visibleSnoozedThreads: readonly T[];
   readonly visibleWorkingThreads: readonly T[];
   readonly workingCount: number;
+  readonly laterCount: number;
   readonly snoozedCount: number;
   readonly settledCount: number;
   readonly hiddenSettledCount: number;
@@ -408,6 +435,10 @@ export function deriveThreadListShelves<
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
     : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);
+  const laterThreads = input.laterThreads ?? EMPTY_THREADS;
+  const visibleLaterThreads = input.laterShelfExpanded
+    ? laterThreads
+    : routeThreadOnly(laterThreads, input.parkedRouteThreadKey);
   const visibleSnoozedThreads = input.snoozedShelfExpanded
     ? input.snoozedThreads
     : routeThreadOnly(input.snoozedThreads, input.parkedRouteThreadKey);
@@ -419,9 +450,11 @@ export function deriveThreadListShelves<
     listedSettledThreads,
     visibleSettledThreads,
     renderedSettledThreads,
+    visibleLaterThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
     workingCount: input.workingThreads.length,
+    laterCount: laterThreads.length,
     snoozedCount: input.snoozedThreads.length,
     settledCount,
     hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
