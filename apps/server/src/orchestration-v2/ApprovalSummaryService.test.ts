@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   makeSummaryCache,
@@ -185,9 +186,13 @@ it.effect("writes one summary per language, even when the client that asked firs
   }),
 );
 
-it.effect("asks again after a failure", () =>
+it.effect("asks again after a failure, and once a summary is an hour old", () =>
   Effect.gen(function* () {
-    const answers = [Effect.fail("offline"), Effect.succeed({ summary: "Deletes build." })];
+    const answers = [
+      Effect.fail("offline"),
+      Effect.succeed({ summary: "Deletes build." }),
+      Effect.succeed({ summary: "Deletes build for good." }),
+    ];
     const summaries = yield* makeSummaryCache(() =>
       Effect.suspend(() => answers.shift() ?? Effect.die("asked too often")),
     );
@@ -195,5 +200,7 @@ it.effect("asks again after a failure", () =>
     expect(yield* Effect.flip(ask)).toBe("offline");
     expect(yield* ask).toEqual({ summary: "Deletes build." });
     expect(yield* ask).toEqual({ summary: "Deletes build." });
+    yield* TestClock.adjust("1 hour");
+    expect(yield* ask).toEqual({ summary: "Deletes build for good." });
   }),
 );

@@ -47,14 +47,17 @@ export class ApprovalSummaryService extends Context.Service<
 >()("t3/orchestration-v2/ApprovalSummaryService") {}
 
 const SUMMARY_CACHE_CAPACITY = 200;
+// Long enough for every client on one approval, short enough that a wrong summary is not kept for good.
+const SUMMARY_TTL = Duration.hours(1);
 // A summary of only the beginning could hide what the rest does, so longer commands get none.
 const MAX_COMMAND_CHARS = 40_000;
 const NO_SUMMARY: OrchestrationV2SummarizeApprovalResult = { summary: null };
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
-// The command is text an agent wrote and could steer the model that explains it, so only drivers
-// that keep that model from using tools are listed: OpenCode lets it read files, Muse keeps its
-// tools. Pi is missing because its extensions can move a run to another vendor unannounced.
+// The command is text an agent wrote and could steer the model that explains it. Claude and Codex
+// give that model no tools to read files or run commands; Antigravity fails at its first tool call.
+// Not listed: OpenCode lets it read files, Muse keeps its tools, and Pi's extensions can move a run
+// to another vendor unannounced.
 const EXPLAINING_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
   ProviderDriverKind.make("antigravity"),
   CLAUDE_DRIVER,
@@ -107,13 +110,13 @@ export function summaryModelSelection(
 
 type SummaryRequest = Omit<CommandSummaryGenerationInput, "cwd">;
 
-/** Clients that ask for the same summary share one answer; a failed one is asked again. */
+/** Clients that ask for the same summary share one answer for a while; a failed one is asked again. */
 export const makeSummaryCache = <E, R>(
   generate: (request: SummaryRequest) => Effect.Effect<CommandSummaryGenerationResult, E, R>,
 ) =>
   Cache.makeWith(generate, {
     capacity: SUMMARY_CACHE_CAPACITY,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? SUMMARY_TTL : Duration.zero),
   });
 
 const make = Effect.gen(function* () {
