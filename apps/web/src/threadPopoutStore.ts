@@ -48,8 +48,8 @@ export interface ThreadPopoutCitation {
 export const threadPopoutsSupported = isElectron;
 
 // `window.open` reuses a window that has the same name, and a closing window keeps its name for a
-// moment. A fresh name for each pop-out always makes a new window.
-let openedPopouts = 0;
+// moment. A fresh name for each pop-out always makes a new window. The desktop app finds pop-outs
+// by name across all of its windows, so a per-page counter would repeat.
 
 function findThreadPopout(threadRef: ScopedThreadRef): ThreadPopout | undefined {
   const key = scopedThreadKey(threadRef);
@@ -280,8 +280,8 @@ export async function openThreadPopout(
   };
   cancelPendingOpens.add(cancel);
   try {
-    openedPopouts += 1;
-    const name = `t3-thread-popout:${openedPopouts}`;
+    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- A plain browser module; `lib/utils` would load the composer with it.
+    const name = `t3-thread-popout:${crypto.randomUUID()}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");

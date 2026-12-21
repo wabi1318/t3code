@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -18,6 +19,8 @@ interface SentMessage {
   readonly channel: string;
   readonly args: readonly unknown[];
 }
+
+const PROMPT_WINDOW_ID = 7;
 
 function makeTestWindow(
   options: {
@@ -62,6 +65,7 @@ function makeTestWindow(
       listeners.get(eventName)?.delete(listener);
     },
     webContents: {
+      id: PROMPT_WINDOW_ID,
       send: (channel: string, ...args: readonly unknown[]) => {
         const message = { channel, args };
         sentMessages.push(message);
@@ -94,13 +98,16 @@ function layerElectronWindow(window: ReturnType<typeof makeTestWindow>["window"]
     ElectronWindow.ElectronWindow,
     ElectronWindow.ElectronWindow.of({
       create: () => Effect.die("unexpected BrowserWindow creation"),
+      appWindowFor: () => Effect.die("unexpected app window read"),
       main: Effect.succeedSome(window as Electron.BrowserWindow),
       currentMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
       focusedMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
+      focusedAppWindow: Effect.succeedSome(window as Electron.BrowserWindow),
       setMain: () => Effect.void,
       clearMain: () => Effect.void,
       prepareReveal: () => Effect.succeed(false),
       reveal: () => Effect.void,
+      sendToOtherAppWindows: () => Effect.void,
       sendAll: () => Effect.void,
       destroyAll: Effect.void,
       syncAllAppearance: () => Effect.void,
@@ -142,7 +149,16 @@ describe("DesktopSshPasswordPrompts", () => {
       assert.equal(testWindow.isRestored(), true);
       assert.equal(testWindow.isFocused(), true);
 
-      yield* prompts.resolve({ requestId: request.requestId, password: "secret" });
+      // Another app window cannot answer, or use up, a prompt it does not show.
+      const otherWindow = yield* Effect.exit(
+        prompts.resolve({ requestId: request.requestId, password: "wrong" }, PROMPT_WINDOW_ID + 1),
+      );
+      assert.isTrue(Exit.isFailure(otherWindow));
+
+      yield* prompts.resolve(
+        { requestId: request.requestId, password: "secret" },
+        PROMPT_WINDOW_ID,
+      );
       assert.equal(yield* Fiber.join(fiber), "secret");
     }).pipe(Effect.provide(layer(testWindow.window)));
   });
@@ -169,10 +185,16 @@ describe("DesktopSshPasswordPrompts", () => {
         assert.ok(request);
         switch (outcome) {
           case "answered":
-            yield* prompts.resolve({ requestId: request.requestId, password: "secret" });
+            yield* prompts.resolve(
+              { requestId: request.requestId, password: "secret" },
+              PROMPT_WINDOW_ID,
+            );
             break;
           case "cancelled":
-            yield* prompts.resolve({ requestId: request.requestId, password: null });
+            yield* prompts.resolve(
+              { requestId: request.requestId, password: null },
+              PROMPT_WINDOW_ID,
+            );
             break;
           case "timed out":
             yield* TestClock.adjust("1 second");

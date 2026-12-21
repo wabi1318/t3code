@@ -415,6 +415,7 @@ import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
+  latestPromptCacheReport,
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
   keptProviderTurns,
@@ -724,6 +725,8 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     activeProviderThread,
   );
+  const promptCacheReport =
+    serverProjection === null ? null : latestPromptCacheReport(serverProjection);
   const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const loadOldestTimelineHistory = (signal: AbortSignal) => {
@@ -4404,6 +4407,9 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 contextWindow={activeContextWindow}
+                                promptCacheUsage={promptCacheReport?.usage ?? null}
+                                promptCacheInstanceId={promptCacheReport?.instanceId ?? null}
+                                promptCacheModel={promptCacheReport?.model ?? null}
                                 turns={countUserTurns(serverVisibleTurnItems)}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}

@@ -95,7 +95,10 @@ it("navigates projects, threads, folder folding, and Show more purely via keybin
     { ...threadWithHistory("beta-2", 1), projectId: betaProjectId },
   ];
   using _environment = installFakeEnvironment([...renderThreads, ...betaThreads], {
-    extraProjects: [{ id: betaProjectId, title: "beta" }],
+    extraProjects: [
+      { id: betaProjectId, title: "beta" },
+      { id: ProjectId.make("project-empty"), title: "empty" },
+    ],
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -116,6 +119,11 @@ it("navigates projects, threads, folder folding, and Show more purely via keybin
 
   // 1. Focus sidebar with mod+alt+s (lands on first folder, beta), then jump to render with mod+alt+arrowdown
   pressModAlt("s");
+  await expect.element(betaFolder).toHaveFocus();
+  pressModAlt("ArrowDown");
+  await expect.element(renderFolder).toHaveFocus();
+  // A project without threads has no folder, so a full lap skips it instead of filtering to it.
+  pressModAlt("ArrowDown");
   await expect.element(betaFolder).toHaveFocus();
   pressModAlt("ArrowDown");
   await expect.element(renderFolder).toHaveFocus();

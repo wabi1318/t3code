@@ -1,8 +1,11 @@
 import { Debouncer } from "@tanstack/react-pacer";
 import { PullRequestMergeMethod } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
+
+import { acquireSharedLock } from "./lib/sharedLock";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
 const LEGACY_PERSISTED_STATE_KEYS = [
@@ -150,7 +153,8 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
   };
 }
 
-function readPersistedState(): UiState {
+/** The stored state, or null when the stored JSON is malformed. */
+function readStoredUiState(): UiState | null {
   if (typeof window === "undefined") {
     return initialState;
   }
@@ -168,13 +172,17 @@ function readPersistedState(): UiState {
     }
     return parsePersistedState(JSON.parse(raw) as PersistedUiState);
   } catch {
-    return initialState;
+    return null;
   }
 }
 
-export function persistState(state: UiState): void {
+function readPersistedState(): UiState {
+  return readStoredUiState() ?? initialState;
+}
+
+export function persistState(state: UiState): boolean {
   if (typeof window === "undefined") {
-    return;
+    return false;
   }
   try {
     window.localStorage.setItem(
@@ -199,10 +207,155 @@ export function persistState(state: UiState): void {
         window.localStorage.removeItem(legacyKey);
       }
     }
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-const debouncedPersistState = new Debouncer(persistState, { wait: 500 });
+type UiStateChange = (state: UiState) => UiState;
+
+// Windows and tabs share one stored entry, so each saves its own changes as operations replayed
+// in order over what is stored at that moment, never its whole copy over another's save.
+const pendingUiStateChanges: UiStateChange[] = [];
+// The stored state as last read or saved, used when the stored entry cannot be read.
+let lastStoredUiState: UiState = readPersistedState();
+
+/**
+ * Replays `changes` over what is stored now and saves the result, returned with what was stored
+ * before; null if the write fails.
+ */
+export function persistUiStateChanges(
+  changes: ReadonlyArray<UiStateChange>,
+  unreadableFallback: UiState,
+): { readonly before: UiState; readonly saved: UiState } | null {
+  const before = readStoredUiState() ?? unreadableFallback;
+  const saved = changes.reduce((state, change) => change(state), before);
+  return persistState(saved) ? { before, saved } : null;
+}
+
+const UI_STATE_LOCK = "t3code:ui-state";
+// Storage that keeps refusing writes, such as a full quota, must not grow the replay without end.
+const MAX_UNSAVED_UI_STATE_CHANGES = 200;
+const UI_STATE_KEYS = Object.keys(initialState) as Array<keyof UiState>;
+
+// Only changed slices get new values, so selectors on the others do not re-render.
+function showUiState(next: UiState, keys: ReadonlyArray<keyof UiState> = UI_STATE_KEYS): void {
+  const current = useUiStateStore.getState();
+  const changed: Partial<UiState> = {};
+  for (const key of keys) {
+    if (!Equal.equals(current[key], next[key])) Object.assign(changed, { [key]: next[key] });
+  }
+  if (Object.keys(changed).length > 0) useUiStateStore.setState(changed);
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// Applies what changed from `before` to `after` onto `current`, entry by entry for records. `keep`
+// decides a single value.
+function applyRecordChanges(
+  current: unknown,
+  before: unknown,
+  after: unknown,
+  keep: (current: unknown, after: unknown, before: unknown) => unknown = (_current, value) => value,
+): unknown {
+  if (!isPlainRecord(after) || !isPlainRecord(before) || !isPlainRecord(current)) return after;
+  const merged = { ...current };
+  for (const entry of new Set([...Object.keys(after), ...Object.keys(before)])) {
+    if (Equal.equals(after[entry], before[entry])) continue;
+    if (after[entry] === undefined) delete merged[entry];
+    else merged[entry] = keep(current[entry], after[entry], before[entry]);
+  }
+  return merged;
+}
+
+const isLater = (time: unknown, than: unknown) =>
+  typeof time === "string" && typeof than === "string" && Date.parse(time) > Date.parse(than);
+// A visit recorded since in another window is newer than a folded one, as in markThreadVisited. A
+// folded move back in time marks the thread unread, which holds over any visit.
+const keepLaterVisit = (current: unknown, value: unknown, before: unknown) =>
+  isLater(current, value) && !isLater(before, value) ? current : value;
+
+/**
+ * One change with the net effect of `changes` made on `from`: it sets only the fields, and the
+ * entries of record fields, that they changed, so it still leaves other windows' changes alone.
+ */
+export function foldUiStateChanges(
+  changes: ReadonlyArray<UiStateChange>,
+  from: UiState,
+): UiStateChange {
+  const after = changes.reduce((state, change) => change(state), from);
+  return (state) => {
+    const next: Record<string, unknown> = { ...state };
+    for (const key of UI_STATE_KEYS) {
+      const before = from[key];
+      const value = after[key];
+      if (Equal.equals(value, before)) continue;
+      next[key] = applyRecordChanges(
+        state[key],
+        before,
+        value,
+        key === "threadLastVisitedAtById" ? keepLaterVisit : undefined,
+      );
+    }
+    return next as unknown as UiState;
+  };
+}
+
+function savePendingUiStateChanges(): void {
+  // Without a window there is no storage to save to or retry against.
+  if (typeof window === "undefined") pendingUiStateChanges.length = 0;
+  if (pendingUiStateChanges.length === 0) return;
+  const changes = pendingUiStateChanges.splice(0);
+  const result = persistUiStateChanges(changes, lastStoredUiState);
+  if (result === null) {
+    // A failed write keeps the changes and tries again later, folding the oldest into one.
+    retryUiStateSave();
+    const overflow = changes.length - MAX_UNSAVED_UI_STATE_CHANGES + 1;
+    pendingUiStateChanges.unshift(
+      ...(overflow > 1
+        ? [
+            foldUiStateChanges(changes.slice(0, overflow), lastStoredUiState),
+            ...changes.slice(overflow),
+          ]
+        : changes),
+    );
+    return;
+  }
+  // What another window stored since, in case this window missed its storage event.
+  const previous = lastStoredUiState;
+  lastStoredUiState = result.saved;
+  showUiState(
+    result.saved,
+    UI_STATE_KEYS.filter((key) => !Equal.equals(result.before[key], previous[key])),
+  );
+}
+
+const UI_STATE_SAVE_RETRY_MS = 5_000;
+let uiStateSaveRetry: ReturnType<typeof setTimeout> | undefined;
+function retryUiStateSave(): void {
+  if (uiStateSaveRetry !== undefined) return;
+  uiStateSaveRetry = setTimeout(() => {
+    uiStateSaveRetry = undefined;
+    debouncedSaveUiState.maybeExecute();
+  }, UI_STATE_SAVE_RETRY_MS);
+}
+
+const debouncedSaveUiState = new Debouncer(
+  () => {
+    void acquireSharedLock(UI_STATE_LOCK)
+      .then((release) => {
+        try {
+          savePendingUiStateChanges();
+        } finally {
+          release();
+        }
+      })
+      .catch(() => undefined);
+  },
+  { wait: 500 },
+);
 
 export function markThreadVisited(state: UiState, threadId: string, visitedAt: string): UiState {
   const visitedAtMs = Date.parse(visitedAt);
@@ -296,7 +449,7 @@ export function resolveProjectExpanded(
   return projectExpandedById[LEGACY_PROJECT_EXPANSION_DEFAULT_KEY] ?? true;
 }
 
-function setProjectExpanded(
+export function setProjectExpanded(
   state: UiState,
   projectIds: string | readonly string[],
   expanded: boolean,
@@ -323,6 +476,29 @@ type ProjectOrderGroup = {
   }>;
 };
 
+/** The shown groups with the saved ones in the order saved last; unsaved ones keep their place. */
+function groupsInSavedOrder(state: UiState, groups: readonly ProjectOrderGroup[]) {
+  const positions = new Map(state.projectOrder.map((key, index) => [key, index]));
+  const positionOf = (group: ProjectOrderGroup) =>
+    Math.min(
+      ...group.memberProjects.map(
+        (member) =>
+          positions.get(member.physicalProjectKey) ??
+          positions.get(legacyProjectCwdPreferenceKey(member.workspaceRoot)) ??
+          Infinity,
+      ),
+    );
+  const isSaved = (group: ProjectOrderGroup) => positionOf(group) !== Infinity;
+  const saved = groups.filter(isSaved).toSorted((a, b) => positionOf(a) - positionOf(b));
+  let index = 0;
+  return groups.map((group) => (isSaved(group) ? saved[index++]! : group));
+}
+
+/**
+ * Places the dragged groups before or after the target, as the drag on the shown `groups` did,
+ * within the order saved last. A move another window saved first then stays, and the same drag
+ * saved twice gives the same order.
+ */
 export function reorderProjects(
   state: UiState,
   groups: readonly ProjectOrderGroup[],
@@ -331,11 +507,12 @@ export function reorderProjects(
 ): UiState {
   const indices = new Set(typeof from === "number" ? [from] : from);
   const dragged = groups.filter((_, index) => indices.has(index));
-  if (dragged.length === 0 || indices.has(to) || !groups[to]) return state;
-  const beforeTarget = groups.filter((_, index) => index < to && indices.has(index)).length;
-  const members = groups
-    .filter((_, index) => !indices.has(index))
-    .toSpliced(to - Math.max(0, beforeTarget - 1), 0, ...dragged)
+  const target = groups[to];
+  if (dragged.length === 0 || indices.has(to) || !target) return state;
+  const placeAfter = groups.some((_, index) => index < to && indices.has(index));
+  const rest = groupsInSavedOrder(state, groups).filter((group) => !dragged.includes(group));
+  const members = rest
+    .toSpliced(rest.indexOf(target) + (placeAfter ? 1 : 0), 0, ...dragged)
     .flatMap((group) => group.memberProjects);
   const ordered = members.map((member) => member.physicalProjectKey);
   // Upgrade only paths we can resolve. Offline projects keep their saved slots.
@@ -366,26 +543,46 @@ interface UiStateStore extends UiState {
   ) => void;
 }
 
-export const useUiStateStore = create<UiStateStore>((set) => ({
-  ...readPersistedState(),
-  markThreadVisited: (threadId, visitedAt) =>
-    set((state) => markThreadVisited(state, threadId, visitedAt)),
-  markThreadUnread: (threadId, latestTurnCompletedAt) =>
-    set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
-  setDefaultAdvertisedEndpointKey: (key) =>
-    set((state) => setDefaultAdvertisedEndpointKey(state, key)),
-  setSidebarProjectScopeKeys: (projectKeys) =>
-    set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
-  setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
-  setProjectExpanded: (projectIds, expanded) =>
-    set((state) => setProjectExpanded(state, projectIds, expanded)),
-  reorderProjects: (groups, from, to) => set((state) => reorderProjects(state, groups, from, to)),
-}));
-
-useUiStateStore.subscribe((state) => debouncedPersistState.maybeExecute(state));
+export const useUiStateStore = create<UiStateStore>((set) => {
+  const change = (update: UiStateChange) => {
+    pendingUiStateChanges.push(update);
+    set((state) => update(state));
+    debouncedSaveUiState.maybeExecute();
+  };
+  return {
+    ...lastStoredUiState,
+    markThreadVisited: (threadId, visitedAt) =>
+      change((state) => markThreadVisited(state, threadId, visitedAt)),
+    markThreadUnread: (threadId, latestTurnCompletedAt) =>
+      change((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
+    setDefaultAdvertisedEndpointKey: (key) =>
+      change((state) => setDefaultAdvertisedEndpointKey(state, key)),
+    setSidebarProjectScopeKeys: (projectKeys) =>
+      change((state) => setSidebarProjectScopeKeys(state, projectKeys)),
+    setPullRequestMergeMethod: (method) =>
+      change((state) => setPullRequestMergeMethod(state, method)),
+    setProjectExpanded: (projectIds, expanded) =>
+      change((state) => setProjectExpanded(state, projectIds, expanded)),
+    reorderProjects: (groups, from, to) =>
+      change((state) => reorderProjects(state, groups, from, to)),
+  };
+});
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  // A closing page cannot wait for the lock, so it saves at once. Another tab saving in the same
+  // instant can still drop these last changes; waiting would lose them every time instead.
   window.addEventListener("beforeunload", () => {
-    debouncedPersistState.flush();
+    debouncedSaveUiState.cancel();
+    savePendingUiStateChanges();
+  });
+  // Shows another window's save with this window's unsaved changes replayed on top. It reads what
+  // is stored now, since the event can be older, such as one before this window's own save.
+  window.addEventListener("storage", (event) => {
+    // Clearing all storage reports no key.
+    if (event.key !== PERSISTED_STATE_KEY && event.key !== null) return;
+    const stored = readStoredUiState();
+    if (stored === null) return;
+    lastStoredUiState = stored;
+    showUiState(pendingUiStateChanges.reduce((state, change) => change(state), stored));
   });
 }

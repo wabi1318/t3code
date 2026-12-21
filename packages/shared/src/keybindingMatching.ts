@@ -191,11 +191,6 @@ export function resolveEventKeys(
   const bracketKey = resolveBracketLayoutKey(event);
   if (bracketKey !== null) {
     keys.add(bracketKey);
-    // Option+8 types a bracket on some Mac layouts. Keep the digit shortcut available too.
-    if (event.altKey && event.code?.startsWith("Digit")) {
-      const digit = EVENT_CODE_SHORTCUT_KEYS[event.code];
-      if (digit) keys.add(digit);
-    }
     return keys;
   }
   // Named keys (a Neo/Bone navigation layer's arrows on letter keys) keep their own name.
@@ -266,6 +261,13 @@ export function createKeybindingShortcutMatcher(
             isMac && event.altKey ? keyboardLayoutMap : undefined,
             allowDottedIFallback,
           );
+  // Option types a bracket on a digit key on German and Nordic Macs; the digit still matches.
+  // Other characters on a digit key already resolve to the digit or keep their own letter.
+  const digitKey = event.code?.startsWith("Digit")
+    ? EVENT_CODE_SHORTCUT_KEYS[event.code]
+    : undefined;
+  const typesBracket = keys.has("[") || keys.has("]");
+  if (isMac && event.altKey && typesBracket && digitKey) keys.add(digitKey);
   return {
     keys,
     matches: (shortcut) =>

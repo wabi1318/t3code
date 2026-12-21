@@ -65,7 +65,10 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type {
+  ContextWindowSnapshot,
+  PromptCacheUsage,
+} from "@t3tools/client-runtime/state/context-window";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -528,6 +531,10 @@ export interface ChatComposerProps {
   projectName?: string | undefined;
 
   contextWindow: ContextWindowSnapshot | null;
+  promptCacheUsage: PromptCacheUsage | null;
+  /** The provider instance and model whose turn reported `promptCacheUsage`. */
+  promptCacheInstanceId: ProviderInstanceId | null;
+  promptCacheModel: string | null;
   turns: number;
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
@@ -4859,6 +4866,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 ? gt`Enable a provider in Settings to send a message`
                                 : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                       }
+                      placeholderClassName={
+                        // The fork owner chose 40% suggestion text so it reads as a hint; the Tab key keeps its own color.
+                        offeredPromptSuggestion !== null ? "text-placeholder/40" : ""
+                      }
                       placeholderSuffix={
                         offeredPromptSuggestion !== null ? (
                           // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
@@ -5038,8 +5049,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       </div>
       <ComposerStatusLine
+        environmentId={environmentId}
         harness={selectedProviderEntry?.displayName ?? null}
         contextWindow={props.contextWindow}
+        promptCacheUsage={
+          // A starting or running turn keeps refreshing the cache, and another model has its own.
+          phase === "running" ||
+          phase === "connecting" ||
+          props.promptCacheInstanceId !== selectedModelSelection.instanceId ||
+          props.promptCacheModel !== selectedModelSelection.model
+            ? null
+            : props.promptCacheUsage
+        }
         turns={props.turns}
       />
     </form>
