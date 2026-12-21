@@ -1057,8 +1057,10 @@ export function antigravityApprovalPresentation(
       ? tracked.approvalCommand
       : requestCommand;
   if (command !== undefined) {
-    // A tool of another kind can take a `command` too.
-    return { prompt: command, ...(parsed.kind === "execute" ? { isShellCommand: true } : {}) };
+    // A tool of another kind can take a `command` too, and an explanation of a cut-off command
+    // would hide what the rest does.
+    const isShellCommand = parsed.kind === "execute" && !command.endsWith(COMMAND_LINE_TRUNCATED);
+    return { prompt: command, ...(isShellCommand ? { isShellCommand } : {}) };
   }
   if (
     (parsed.kind === "edit" || parsed.kind === "delete" || parsed.kind === "move") &&

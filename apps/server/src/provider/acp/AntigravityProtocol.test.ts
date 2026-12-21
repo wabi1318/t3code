@@ -210,6 +210,15 @@ describe("Antigravity permissions and questions", () => {
 
     expect(
       present({
+        toolCallId: "cmd-cut",
+        kind: "execute",
+        title: "Run command",
+        rawInput: { CommandLine: "echo start\n\n[Command truncated]" },
+      }),
+    ).toEqual({ prompt: "echo start\n\n[Command truncated]" });
+
+    expect(
+      present({
         toolCallId: "cmd-long",
         kind: "execute",
         title: "Run command",
