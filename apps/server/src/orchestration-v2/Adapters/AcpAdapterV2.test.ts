@@ -3602,9 +3602,13 @@ describe("AcpAdapterV2", () => {
           return assert.fail("expected approval");
         yield* t1.respond({ requestId: approvalEvt.turnItem.requestId, decision });
         yield* Fiber.join(permFiber);
-        assert.deepEqual(
-          [approvalEvt.turnItem.prompt, approvalEvt.turnItem.requestKind],
-          [expectedPrompt, "command"],
+        assert.deepInclude(approvalEvt.turnItem, {
+          prompt: expectedPrompt,
+          requestKind: "command",
+        });
+        assert.equal(
+          approvalEvt.turnItem.shellCommandLength,
+          antigravity ? expectedPrompt.length : undefined,
         );
         if (granted !== undefined) {
           const termExit = yield* acp

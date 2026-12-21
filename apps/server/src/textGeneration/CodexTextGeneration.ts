@@ -50,6 +50,14 @@ const CODEX_NO_PLUGIN_ARGS = [
   "--config",
   "features.apps=false",
 ] as const;
+// The read-only sandbox still runs commands and reads files, and `codex exec` has no switch for all
+// tools. Without these none can read or run anything; Codex applies them to subagents too.
+const CODEX_TOOL_FEATURES = ["shell_tool", "view_image"];
+const CODEX_NO_TOOL_ARGS = [
+  ...CODEX_TOOL_FEATURES.flatMap((feature) => ["--config", `features.${feature}=false`]),
+  "--config",
+  'web_search="disabled"',
+];
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
 );
@@ -76,6 +84,7 @@ const CODEX_THREAD_SOURCE = {
   generatePrContent: "pr_content",
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
+  generateCommandSummary: "command_summary",
   generateTranscriptionPostProcessing: "transcription_post_processing",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
@@ -342,7 +351,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         launchArgs: codexMcpListLaunchArgs(launchArgs),
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
-      const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+      const withoutTools = operation === "generateCommandSummary";
+      const execLaunchArgs = codexExecLaunchArgs(
+        launchArgs,
+        withoutTools ? CODEX_TOOL_FEATURES : [],
+      );
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -369,6 +382,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
+          ...(withoutTools ? CODEX_NO_TOOL_ARGS : []),
           "--ephemeral",
           ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",

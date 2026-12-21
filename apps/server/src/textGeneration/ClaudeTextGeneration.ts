@@ -332,6 +332,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      // Without --strict-mcp-config the model would keep the administrator's MCP tools.
+      if (managedMcpConfig && operation === "generateCommandSummary") {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "Claude cannot explain a command without tools next to managed MCP servers.",
+        });
+      }
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [

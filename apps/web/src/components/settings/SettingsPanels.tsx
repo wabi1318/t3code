@@ -1965,6 +1965,45 @@ function PromptSuggestionsRow() {
   );
 }
 
+function ApprovalSummariesRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["approvalSummariesEnabled"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("approval-summaries")}
+      settingKeys={["approvalSummariesEnabled"]}
+      description={gt`When an agent asks to run a command, show what it does in your language. A small model of the same provider writes it, which uses a little of your plan each time.`}
+      resetAction={
+        mixed ||
+        settings.approvalSummariesEnabled !== DEFAULT_UNIFIED_SETTINGS.approvalSummariesEnabled ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset explain commands to default`}
+            onClick={() =>
+              updateSettings({
+                approvalSummariesEnabled: DEFAULT_UNIFIED_SETTINGS.approvalSummariesEnabled,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["approvalSummariesEnabled"]}
+          checked={settings.approvalSummariesEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ approvalSummariesEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Explain commands awaiting approval`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2416,6 +2455,7 @@ export function ThreadsSettingsPanel() {
           }
         />
         <PromptSuggestionsRow />
+        <ApprovalSummariesRow />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

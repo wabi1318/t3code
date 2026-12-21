@@ -9,12 +9,14 @@ import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
+  buildCommandSummaryPrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
+  sanitizeCommandSummary,
   sanitizeCommitSubject,
   sanitizePrTitle,
   sanitizeThreadTitle,
@@ -49,6 +51,8 @@ export interface Request<S extends Schema.Top> {
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
+// Whoever waits for the summary can read the command itself meanwhile.
+const COMMAND_SUMMARY_TIMEOUT = "60 seconds";
 
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
@@ -116,6 +120,18 @@ export const generatedThreadTitle = (raw: string) => {
         }),
       )
     : Effect.succeed(title);
+};
+
+const generatedCommandSummary = (raw: string) => {
+  const summary = sanitizeCommandSummary(raw);
+  return summary.length === 0
+    ? Effect.fail(
+        new TextGenerationError({
+          operation: "generateCommandSummary",
+          detail: "The model returned an empty summary.",
+        }),
+      )
+    : Effect.succeed({ summary });
 };
 
 export function fromRunner(
@@ -244,12 +260,26 @@ export function fromRunner(
     });
   });
 
+  const generateCommandSummary: ProviderTextGeneration["generateCommandSummary"] = Effect.fn(
+    `${name}.generateCommandSummary`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateCommandSummary",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: COMMAND_SUMMARY_TIMEOUT,
+      ...buildCommandSummaryPrompt(input),
+    });
+    return yield* generatedCommandSummary(generated.summary);
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateCommandSummary,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

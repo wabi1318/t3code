@@ -9369,6 +9369,9 @@
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
   "288031dec53431e0": [["hours"], " h"],
+  "c9eace4e70275f0a": "Resumen de IA",
+  "a802ea4498b2d2cb": "Explicando este comando…",
+  "5115edc9e66248ad": "No se pudo explicar este comando.",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -17542,6 +17545,9 @@
   "bb45f1f3e73b1a88": "Mixto",
   "1fdf38562bbcf86e": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
+  "e77343fbc644b1b1": "Cuando un agente pide ejecutar un comando, muestra en tu idioma lo que hace. Lo escribe un modelo pequeño del mismo proveedor, que consume un poco de tu plan cada vez.",
+  "a69af4b3c5d0925a": "Restablecer la explicación de comandos al valor predeterminado",
+  "ae290ee8ee262cb5": "Explicar los comandos que esperan aprobación",
   "bfe8496c33b2169d": "Compactación en segundo plano",
   "4674823505f89562": "Los agentes acceden a los servidores MCP HTTP a través de T3 Code, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "889c35cc22f62748": "Pasarela MCP",
@@ -21202,6 +21208,7 @@
   "ad9c3407cab83d7a": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactación contexto ventana de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completado predecir siguiente prompt mensaje claude codex texto fantasma",
+  "a8388ffabcc76bb8": "aprobación permiso comando shell resumen resumir explicar describir ia ai",
   "c6fcc247fc1ddb08": "Restablecer la sugerencia del siguiente prompt al valor predeterminado",
   "68cb5aca87d53d1d": "beta mcp servidor pasarela gateway iniciar sesión oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",

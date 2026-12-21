@@ -8563,6 +8563,9 @@
   "bd43ef78050fc7b2": [["hours"], " 小时 ", ["minutes"], " 分钟"],
   "d982aa7a55f924d6": [["minutes"], " 分钟"],
   "288031dec53431e0": [["hours"], " 小时"],
+  "c9eace4e70275f0a": "AI 摘要",
+  "a802ea4498b2d2cb": "正在解释此命令…",
+  "5115edc9e66248ad": "无法解释此命令。",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -16306,6 +16309,9 @@
   "bb45f1f3e73b1a88": "各不相同",
   "1fdf38562bbcf86e": "Claude 或 Codex 完成一轮回复后，在空输入框中预测下一条消息。按 Tab 使用它。每次预测都会在你的套餐上产生一次额外的缓存请求。需要 Codex 0.165+。Claude 会话在重启后更新。",
   "ab8c13ed56c1c28b": "建议下一条提示词",
+  "e77343fbc644b1b1": "当智能体请求运行命令时，用你的语言说明该命令的作用。说明由同一提供商的小型模型撰写，每次会消耗少量套餐额度。",
+  "a69af4b3c5d0925a": "重置命令解释为默认值",
+  "ae290ee8ee262cb5": "解释等待审批的命令",
   "bfe8496c33b2169d": "后台压缩",
   "4674823505f89562": "智能体通过 T3 Code 访问 HTTP MCP 服务器，由 T3 Code 登录，并且不把登录信息放进智能体的配置。在别处登录过的服务器需要在这里重新登录。已打开的会话会在其智能体重启后切换。",
   "889c35cc22f62748": "MCP 网关",
@@ -19825,6 +19831,7 @@
   "ad9c3407cab83d7a": "工作流 历史 保留 删除 旧的 已跳过 运行 webhook workflow history retention skipped runs",
   "ab8f35e31aabf233": "测试版 压缩 上下文 上下文窗口 摘要 停顿 compact codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete Tab 补全 自动补全 预测下一条提示词 下一条消息 Claude Codex 幽灵文本",
+  "a8388ffabcc76bb8": "审批 批准 权限 命令 Shell 摘要 解释 说明 AI",
   "c6fcc247fc1ddb08": "重置下一个提示词建议为默认值",
   "68cb5aca87d53d1d": "测试版 mcp 服务器 网关 gateway 登录 oauth 令牌 claude codex 连接器 代理",
   "6c09c8eca7fa5da8": "Simlock 设备主机（早期测试）",

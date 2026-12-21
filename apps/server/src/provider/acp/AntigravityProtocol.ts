@@ -1042,7 +1042,7 @@ export function antigravityApprovalPresentation(
     typeof request.subject.command === "string" &&
     request.subject.command.trim().length > 0
   ) {
-    return undefined;
+    return { prompt: request.subject.command, isShellCommand: true };
   }
   const requestCommand = extractAntigravityCommand({
     data: { rawInput: request.toolCall.rawInput, rawOutput: request.toolCall.rawOutput },
@@ -1057,7 +1057,8 @@ export function antigravityApprovalPresentation(
       ? tracked.approvalCommand
       : requestCommand;
   if (command !== undefined) {
-    return { prompt: command };
+    // A tool of another kind can take a `command` too.
+    return { prompt: command, ...(parsed.kind === "execute" ? { isShellCommand: true } : {}) };
   }
   if (
     (parsed.kind === "edit" || parsed.kind === "delete" || parsed.kind === "move") &&

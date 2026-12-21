@@ -1,13 +1,18 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderSessionId,
+  RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -34,6 +39,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -718,6 +724,106 @@ it("copies the Markdown selected in a thread pop-out", async () => {
 
   // The handler once read the main window's selection and left the copy to the browser.
   expect(clipboardData.getData("text/plain")).toBe(answer);
+});
+
+const LOG_CLEANUP = "find . -name '*.log' -mtime +7 -delete";
+
+function threadAskingToClean(name: string, isShellCommand: boolean): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const question = thread.items[0]!;
+  const requestId = RuntimeRequestId.make(`${name}-request`);
+  return {
+    ...thread,
+    runs: [{ ...thread.runs[0]!, status: "waiting", completedAt: null }],
+    items: [
+      question,
+      {
+        id: TurnItemId.make(`${name}-approval`),
+        threadId: question.threadId,
+        runId: question.runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        title: null,
+        startedAt: question.startedAt,
+        updatedAt: question.updatedAt,
+        completedAt: null,
+        type: "approval_request",
+        status: "waiting",
+        requestId,
+        requestKind: "command",
+        prompt: LOG_CLEANUP,
+        ...(isShellCommand ? { shellCommandLength: LOG_CLEANUP.length } : {}),
+      },
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make(`${name}-node`),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make(`${name}-session`),
+        },
+        createdAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+
+it.each([
+  { name: "explains a shell command to approve" },
+  { name: "explains no approval of another tool", isShellCommand: false },
+  { name: "explains nothing on an older server", hasSetting: false },
+])("$name", async ({ isShellCommand = true, hasSetting = true }) => {
+  const explains = isShellCommand && hasSetting;
+  const thread = threadAskingToClean(
+    `approval-summary-${isShellCommand}-${hasSetting}`,
+    isShellCommand,
+  );
+  const summarize = vi.fn((_input: object) =>
+    Effect.succeed({ summary: "Deletes log files older than 7 days." }),
+  );
+  using _environment = installFakeEnvironment([thread], {
+    // An older server sends no such key.
+    settings: hasSetting ? { approvalSummariesEnabled: true } : {},
+  });
+  using _summaries = answerRpc(ORCHESTRATION_V2_WS_METHODS.summarizeApproval, summarize);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  const card = page.getByRole("group", { name: "Command approval" });
+  await expect.element(card.getByText(LOG_CLEANUP)).toBeVisible();
+  await expect.element(card.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  if (!explains) {
+    await expect.element(card.getByText("AI summary")).not.toBeInTheDocument();
+    expect(summarize).not.toHaveBeenCalled();
+    return;
+  }
+  await expect.element(card.getByText("Deletes log files older than 7 days.")).toBeVisible();
+  await expect.element(card.getByText("AI summary")).toBeVisible();
+  expect(summarize).toHaveBeenLastCalledWith({
+    threadId: thread.id,
+    requestId: `${thread.id}-request`,
+    language: "en",
+  });
 });
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
