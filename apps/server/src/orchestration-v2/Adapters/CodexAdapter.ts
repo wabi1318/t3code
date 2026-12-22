@@ -5843,6 +5843,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           readonly nativeRequestId: string;
           readonly requestKind: ProviderRequestKind;
           readonly prompt?: string | null;
+          readonly shellCommandLength?: number | undefined;
           readonly reason?: string | null | undefined;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
@@ -5929,6 +5930,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ...(input.prompt === null || input.prompt === undefined
               ? {}
               : { prompt: input.prompt }),
+            ...(input.shellCommandLength === undefined
+              ? {}
+              : { shellCommandLength: input.shellCommandLength }),
             ...(reason === undefined ? {} : { reason }),
             ...(input.appName === undefined ? {} : { appName: input.appName }),
             ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
@@ -7244,6 +7248,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               nativeRequestId,
               requestKind: "command",
               prompt: codexCommandApprovalPrompt(payload) ?? null,
+              // Terminal input and managed-network prompts ask about something else than running this
+              // command, so an explanation of it would describe the wrong thing.
+              shellCommandLength:
+                payload.kind !== "writeStdin" &&
+                payload.networkApprovalContext == null &&
+                payload.command?.trim()
+                  ? payload.command.length
+                  : undefined,
               reason: payload.reason,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
@@ -7609,6 +7621,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               nativeItemId: payload.callId,
               nativeRequestId,
               requestKind: "command",
+              // No shellCommandLength: joined arguments lose where each one ends, so an explanation could
+              // name the wrong files.
               prompt:
                 codexCommandApprovalPrompt({
                   command: payload.command.join(" "),

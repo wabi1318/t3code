@@ -237,6 +237,14 @@ export function buildBoringProjectFolderScopes(input: {
   return [...pickableProjectGroups(sorted), ...sorted.filter((scope) => scope.archived)];
 }
 
+/** Whether a boring-mode folder with no active threads stays, so the user can start one there. */
+export function keepsEmptyProjectFolder(
+  project: Pick<HomeProjectScope, "pinned" | "archived">,
+  filterActive: boolean,
+): boolean {
+  return filterActive || (project.pinned && !project.archived);
+}
+
 /** Convert boring-mode folder scopes into `buildThreadListItems` folder groups. */
 export function toProjectFolderGroups(
   scopes: ReadonlyArray<HomeProjectScope>,
@@ -245,7 +253,7 @@ export function toProjectFolderGroups(
   return scopes.map((scope) => ({
     key: scope.key,
     memberProjectRefs: scope.projectRefs,
-    keepEmpty: filterActive || !scope.archived,
+    keepEmpty: keepsEmptyProjectFolder(scope, filterActive),
   }));
 }
 

@@ -1630,6 +1630,8 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** A small model of the thread's own provider explains commands waiting for approval. On unless stored false; see `ServerSettingsFullWire`. */
+  approvalSummariesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1786,12 +1788,14 @@ export type ServerSettings = typeof ServerSettings.Type;
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
 /**
- * Full settings as a server sends them. Servers older than prompt suggestions omit that key and
- * lack its RPC, so a missing key stays off. Sparse settings keep the `ServerSettings` default.
+ * Full settings as a server sends them. Servers older than prompt suggestions or approval summaries
+ * omit that key and lack its RPC, so a missing key stays off. Sparse settings keep the
+ * `ServerSettings` default.
  */
 export const ServerSettingsFullWire = ServerSettings.mapFields((fields) => ({
   ...fields,
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  approvalSummariesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 }));
 
 export const SparseServerSettings = Schema.Record(Schema.String, Schema.Unknown);
@@ -1941,6 +1945,7 @@ function hydrateSparseEncodedServerSettings(sparse: SparseServerSettings): Recor
   // Sparse replies decode through `ServerSettingsFullWire`, whose missing key means an old server.
   const hydrated: Record<string, unknown> = {
     promptSuggestionsEnabled: DEFAULT_SERVER_SETTINGS.promptSuggestionsEnabled,
+    approvalSummariesEnabled: DEFAULT_SERVER_SETTINGS.approvalSummariesEnabled,
     ...sparse,
   };
   for (const key of LEGACY_PROJECT_OVERRIDE_KEYS) {
@@ -2405,6 +2410,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  approvalSummariesEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   eagerMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),

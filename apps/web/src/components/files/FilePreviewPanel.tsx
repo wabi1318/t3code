@@ -141,6 +141,7 @@ import {
   FileSurfaceAction,
   FileSurfaceFailure,
   FileSurfaceLoading,
+  selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 import {
@@ -166,7 +167,6 @@ import {
   shouldShowFileExplorer,
   workspaceAssetResource,
 } from "./filePreviewMode";
-import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import {
   changeFileSaveSession,
   dropFileDraft,
@@ -175,14 +175,15 @@ import {
 } from "./fileSaveSessions";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
-  getOptimisticProjectFileQueryData,
   getProjectFileContents,
+  getProjectFileEditOrigin,
   getProjectFileQueryAtom,
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
+const FileMarkdownEditor = lazy(() => import("./FileMarkdownEditor"));
 
 interface FilePreviewPanelProps {
   environmentId: EnvironmentId;
@@ -1452,6 +1453,7 @@ function RenderedMarkdownSurface({
   cwd,
   relativePath,
   contents,
+  updateOrigin,
   threadRef,
   workspaceMutationId,
   readOnly,
@@ -1468,31 +1470,43 @@ function RenderedMarkdownSurface({
 > & {
   threadRef: ScopedThreadRef;
   readOnly: boolean;
+  updateOrigin: object | undefined;
   workspaceMutationId: string | null;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
+  const [editorOrigin] = useState(() => ({}));
   useFileSaveSession(saveTarget, onPendingChange);
   const math = useClientSettings((settings) => settings.mathRenderingEnabled);
-  const onTaskListChange = readOnly
-    ? undefined
-    : ({ markerOffset, checked }: { readonly markerOffset: number; readonly checked: boolean }) => {
-        const currentContents =
-          getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? contents;
-        const nextContents = setMarkdownTaskChecked(currentContents, markerOffset, checked);
-        if (nextContents === currentContents) return;
-        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, currentContents);
-        changeFileSaveSession(saveTarget, nextContents);
-      };
 
-  return (
+  const saveContents = (nextContents: string) => {
+    if (nextContents === getProjectFileContents(environmentId, cwd, relativePath)) return;
+    setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, contents, editorOrigin);
+    changeFileSaveSession(saveTarget, nextContents);
+  };
+
+  return readOnly ? (
     <ChunkedMarkdown
       {...splitMarkdown(contents, undefined, { math, mathHtmlBlocks: true })}
       cwd={cwd}
       relativePath={relativePath}
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
-      onTaskListChange={onTaskListChange}
     />
+  ) : (
+    <ScrollArea className="min-h-0 flex-1" onKeyDown={selectRenderedContentOnSelectAll}>
+      <Suspense fallback={<FileSurfaceLoading />}>
+        <FileMarkdownEditor
+          text={contents}
+          editorOrigin={editorOrigin}
+          updateOrigin={updateOrigin}
+          cwd={cwd}
+          relativePath={relativePath}
+          threadRef={threadRef}
+          workspaceMutationId={workspaceMutationId}
+          onChange={saveContents}
+        />
+      </Suspense>
+    </ScrollArea>
   );
 }
 
@@ -2332,12 +2346,13 @@ function FilePreviewPanelContent({
               </Suspense>
             ) : isMarkdown && renderMarkdown ? (
               <RenderedMarkdownSurface
-                key={relativePath}
+                key={JSON.stringify([environmentId, cwd, relativePath])}
                 environmentId={environmentId}
                 cwd={cwd}
                 relativePath={relativePath}
                 threadRef={threadRef}
                 contents={file.data.contents}
+                updateOrigin={getProjectFileEditOrigin(file.data)}
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={

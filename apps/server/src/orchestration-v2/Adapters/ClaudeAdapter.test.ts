@@ -1865,13 +1865,31 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         "turn_item.updated",
         (e) => e.turnItem.type === "approval_request",
       );
-      assert.equal(
-        approval.turnItem.type === "approval_request" ? approval.turnItem.prompt : undefined,
-        command.command,
-      );
+      assert.deepInclude(approval.turnItem, {
+        prompt: command.command,
+        shellCommandLength: command.command.length,
+      });
 
       yield* h.runtime.respondToRuntimeRequest({ requestId: first.req.id, decision: "accept" });
       assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
+
+      const input = { command: "restart" };
+      const tool = yield* h.claude
+        .requestToolPermission({
+          toolName: "mcp__deploys__run",
+          toolInput: input,
+          toolUseID: "tool-mcp-command",
+        })
+        .pipe(Effect.forkScoped);
+      const req = yield* h.harness.awaitRequest((r) => r.id !== first.req.id);
+      const card = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === req.id,
+      );
+      assert.deepInclude(card.turnItem, { requestKind: "command", prompt: input.command });
+      assert.notProperty(card.turnItem, "shellCommandLength");
+      yield* h.runtime.respondToRuntimeRequest({ requestId: req.id, decision: "decline" });
+      yield* Fiber.join(tool);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

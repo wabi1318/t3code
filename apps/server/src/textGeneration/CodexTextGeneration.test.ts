@@ -341,6 +341,28 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("explains a command without tools over launch args that turn them on", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ summary: "Lists files." }),
+        launchArgs: "--config features.shell_tool=true --enable shell_tool",
+        requireArg:
+          '--config features.apps=false --config features.shell_tool=false --config features.view_image=false --config web_search="disabled"',
+        forbidArg: "--enable",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateCommandSummary({
+            cwd: process.cwd(),
+            command: "ls",
+            language: "English",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.summary).toBe("Lists files.");
+        }),
+    ),
+  );
+
   it.effect.each([
     { cliVersion: null, strict: false, expected: true },
     { cliVersion: "0.174.0", cliProbeVersion: "0.160.0", strict: true, expected: false },

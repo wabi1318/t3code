@@ -7867,6 +7867,25 @@ describe("CodexAdapter file-change approval paths", () => {
                   parsedCmd: [],
                   reason,
                 });
+                yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                  threadId,
+                  turnId,
+                  itemId: "command",
+                  approvalId: "stdin",
+                  kind: "writeStdin",
+                  startedAtMs: 2,
+                  reason,
+                  command: "y",
+                });
+                yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                  threadId,
+                  turnId,
+                  itemId: "plain-command",
+                  cwd: "/w/app",
+                  startedAtMs: 2,
+                  reason,
+                  command: "rm -rf build",
+                });
                 yield* controller.sendServerRequest("item/permissions/requestApproval", {
                   threadId,
                   turnId,
@@ -7885,31 +7904,40 @@ describe("CodexAdapter file-change approval paths", () => {
               }),
           },
         });
-        const turn = yield* thread.startTurn("Approve.");
+        const turn = yield* thread.startTurn("Approve.", {
+          runtimePolicy: { runtimeMode: "approval-required" },
+        });
         const seen: Array<OrchestrationV2RuntimeRequest> = [];
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 7; i++) {
           const req = yield* turn.awaitRequest((r) => !seen.some((s) => s.id === r.id));
           seen.push(req);
           yield* turn.respond({ requestId: req.id, decision: "accept" });
         }
         yield* turn.awaitTerminal();
         assert.deepEqual(
-          seen.slice(0, 4).map((pending) => {
+          seen.slice(0, 6).map((pending) => {
             const item = approvalItem(harness, pending);
-            return [item?.prompt, item?.reason];
+            return [item?.prompt, item?.reason, item?.shellCommandLength];
           }),
           [
             [
               "write /w/out\nwrite / (entire filesystem)\nread /w/docs/**/*.md\nwrite unknown path\nnetwork",
               reason,
+              undefined,
             ],
-            ["pnpm install\ncwd /w/app\nnetwork https example.com", reason],
-            [[...manyFiles.map((file) => `add ${file.path}`), "write /w"].join("\n"), reason],
-            ["pnpm run build\ncwd /w/app", reason],
+            ["pnpm install\ncwd /w/app\nnetwork https example.com", reason, undefined],
+            [
+              [...manyFiles.map((file) => `add ${file.path}`), "write /w"].join("\n"),
+              reason,
+              undefined,
+            ],
+            ["pnpm run build\ncwd /w/app", reason, undefined],
+            ["y", reason, undefined],
+            ["rm -rf build\ncwd /w/app", reason, "rm -rf build".length],
           ],
         );
         assert.equal(seen[0]?.kind, "file-change");
-        assert.equal(seen[4]?.kind, "file-read");
+        assert.equal(seen[6]?.kind, "file-read");
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });

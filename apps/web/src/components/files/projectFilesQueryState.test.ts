@@ -23,6 +23,7 @@ import {
   confirmProjectFileQueryData,
   getOptimisticProjectFileQueryData,
   getUnsavedProjectFile,
+  getProjectFileEditOrigin,
   resolveProjectFileQueryData,
   setProjectFileQueryData,
 } from "./projectFilesQueryState";
@@ -61,6 +62,32 @@ describe("project files queries", () => {
     expect(getUnsavedProjectFile(environmentId, "/repo", "convex.json")?.replaces).toEqual([
       fileContentRevision(initial.contents),
     ]);
+
+    const olderOrigin = {};
+    const latestOrigin = {};
+    setProjectFileQueryData(
+      environmentId,
+      "/repo",
+      "convex.json",
+      '{"nodeVersion":"220"}',
+      initial.contents,
+      olderOrigin,
+    );
+    const olderSnapshot = getOptimisticProjectFileQueryData(environmentId, "/repo", "convex.json")!;
+    setProjectFileQueryData(
+      environmentId,
+      "/repo",
+      "convex.json",
+      '{"nodeVersion":"22"}',
+      older,
+      latestOrigin,
+    );
+    expect(getProjectFileEditOrigin(olderSnapshot)).toBe(olderOrigin);
+    expect(
+      getProjectFileEditOrigin(
+        getOptimisticProjectFileQueryData(environmentId, "/repo", "convex.json")!,
+      ),
+    ).toBe(latestOrigin);
 
     expect(getOptimisticProjectFileQueryData(environmentId, "/repo", "convex.json")?.contents).toBe(
       '{"nodeVersion":"22"}',

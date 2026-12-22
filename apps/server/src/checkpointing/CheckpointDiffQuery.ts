@@ -1,6 +1,7 @@
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type CheckpointRef,
+  type CheckpointScopeId,
   OrchestrationGetTurnDiffResult,
   type OrchestrationGetFullThreadDiffInput,
   type OrchestrationGetFullThreadDiffResult,
@@ -254,6 +255,21 @@ export const make = Effect.gen(function* () {
     return repositories;
   });
 
+  // A turn's capture compares against the ref one ordinal below, whatever the projection records
+  // of the turn before. After a move out of a plain folder that turn is recorded as missing,
+  // while the baseline the first turn in the repository took exists there as a ref.
+  const heldBaselineRef = Effect.fn("CheckpointDiffQuery.heldBaselineRef")(function* (
+    scope: { readonly id: CheckpointScopeId; readonly cwd: string },
+    ordinalWithinScope: number,
+  ) {
+    const checkpointRef = yield* checkpointRefForScopeOrdinal({
+      scopeId: scope.id,
+      ordinalWithinScope,
+    }).pipe(Effect.provideService(Digest.Digest, digest));
+    const held = yield* checkpointStore.hasCheckpointRef({ cwd: scope.cwd, checkpointRef });
+    return held ? checkpointRef : undefined;
+  });
+
   const getTurnDiff: CheckpointDiffQuery["Service"]["getTurnDiff"] = Effect.fn("getTurnDiff")(
     function* (input) {
       const operation = "CheckpointDiffQuery.getTurnDiff";
@@ -434,7 +450,10 @@ export const make = Effect.gen(function* () {
               }).pipe(Effect.provideService(Digest.Digest, digest))
           : (parentCheckpointRef ??
             readyCheckpoints.find((checkpoint) => checkpoint.appRunOrdinal === input.fromTurnCount)
-              ?.ref);
+              ?.ref ??
+            (input.fromTurnCount === input.toTurnCount - 1 && toCheckpoint.ordinalWithinScope > 0
+              ? yield* heldBaselineRef(toScope, toCheckpoint.ordinalWithinScope - 1)
+              : undefined));
       const missingBaseline =
         input.fromTurnCount === 0 &&
         firstScope !== undefined &&

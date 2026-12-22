@@ -213,6 +213,8 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
+export { INDEFINITE_SNOOZE_UNTIL };
+
 export function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }

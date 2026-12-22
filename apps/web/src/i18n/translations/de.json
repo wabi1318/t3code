@@ -9945,7 +9945,16 @@
   "8152acb9f53521e3": "ctx k. A.",
   "d798a7103ebbbc98": ["ctx ", ["tokens"], " belegt"],
   "9e6374bd107a4fa5": [["count"], "+ Runden"],
-  "963e203f9bf14e21": [["count", "plural", { "one": "1 Runde", "other": [["count"], " Runden"] }]],
+  "963e203f9bf14e21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 Runde",
+        "other": [["count"], " Runden"]
+      }
+    ]
+  ],
   "4a5a67914cbe4157": "Cache-Treffer k. A.",
   "cebcf466833e7b5e": ["Cache-Treffer ", ["percent"], " %"],
   "07937f191225f79b": [
@@ -13829,7 +13838,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15347,7 +15366,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15376,10 +15402,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16081,7 +16121,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -23906,8 +23955,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
@@ -23931,11 +23993,21 @@
     " in den Versionskontrolle-Einstellungen."
   ],
   "a21254b9f28477f8": [["label"], " Konto für ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Diese Anmeldung ist nicht mehr angemeldet, daher verwendet ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " das Standardkonto."
   ],
   "4e1b110c75783939": "Überschreibung entfernen",
@@ -24081,5 +24153,92 @@
   "c92bbabf1eecd3d7": "Beitrittsanfragen für T3 Connect",
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
-  "db97f5806fa2df30": "Gemeldeter Name"
+  "db97f5806fa2df30": "Gemeldeter Name",
+  "c9eace4e70275f0a": "KI-Zusammenfassung",
+  "a802ea4498b2d2cb": "Dieser Befehl wird erklärt …",
+  "5115edc9e66248ad": "Dieser Befehl konnte nicht erklärt werden.",
+  "e77343fbc644b1b1": "Wenn ein Agent einen Befehl ausführen möchte, wird in deiner Sprache angezeigt, was er bewirkt. Ein kleines Modell desselben Anbieters schreibt die Erklärung und verbraucht dafür jedes Mal etwas von deinem Kontingent.",
+  "a69af4b3c5d0925a": "„Befehle erklären“ auf Standard zurücksetzen",
+  "ae290ee8ee262cb5": "Befehle erklären, die auf Genehmigung warten",
+  "a8388ffabcc76bb8": "genehmigung berechtigung erlaubnis befehl shell zusammenfassung zusammenfassen erklären beschreiben ki ai",
+  "5aa42209730f0560": ["Cache unbekannt, inaktiv ", ["duration"]],
+  "7f817e84077d82f9": "Cache abgelaufen",
+  "1f3d83253ed1d52d": ["Cache noch ", ["duration"]],
+  "85409ca587990be9": "Board öffnen",
+  "4d1e37a72d8fd6ea": "Thread in voller Ansicht geöffnet",
+  "4e4e9cf4e5e0ff3c": "Befehl kopiert. Füge ihn im Terminal des Threads ein.",
+  "ca277758a5bbbe7d": ["Führe das im Terminal des Threads aus: ", ["command"]],
+  "872101e5878e24e1": "Neue Threads dieses Projekts starten in einem Worktree",
+  "b048ca3c0e0447a9": "Drücke „Senden“, um einen neuen Thread mit deinem Text zu öffnen.",
+  "9fdbcee62845b678": "Board-Chat",
+  "e6e80a244b9aea2f": "Chat schließen",
+  "e514b0bfa2ef96fe": "Chat",
+  "f21797fabb6d1701": "Ganzen Thread öffnen",
+  "3ac6d64da5ac20ff": "Füge ein Projekt hinzu, um einen Board-Chat zu starten.",
+  "7c3ab3a4cd4b526c": "In diesem Projekt können hier keine neuen Threads gestartet werden.",
+  "cc3f7cd25ecf740c": ["Du kannst in ", ["project"], " keine Threads starten."],
+  "eeb15914a968b515": [["project"], " ist gerade nicht verbunden."],
+  "b20a513cca7ca27d": ["Frag nach deinen Threads. Der Chat läuft in ", ["project"], "."],
+  "de77ede80bfbf383": "Was braucht meine Aufmerksamkeit?",
+  "87ed29b789abc2e3": "Board-Chat-Nachricht",
+  "e2b70a5ed5326516": "Dieser Thread ist hier nicht geladen. Öffne den ganzen Thread, um ihn zu sehen.",
+  "8d617c0c31703e28": "Dieser Thread hat noch nicht begonnen. Öffne den ganzen Thread, um die erste Nachricht zu senden.",
+  "2de4e7ce372bf528": "Gedanken notieren…",
+  "f06b4491b8167ae7": "Notiz für später",
+  "d872da342cdba5a7": "Notiz für später speichern",
+  "9d10c920d4881e60": ["Eine Notiz fasst bis zu ", ["limit"], " Zeichen."],
+  "9d80b4b6c2f55783": "Füge ein Projekt hinzu, um Notizen für später zu speichern.",
+  "7948392c3b55bf08": ["Wird in ", ["project"], " aufbewahrt. Nichts läuft, bis du es sendest."],
+  "d3bceea42ffd1f6a": "Später",
+  "9749ff1b6ee79cb4": "Nichts zurückgelegt",
+  "ee6cadd140318be6": "Zurückgestellt",
+  "cf9421aa64c951cd": "Keine zurückgestellten Threads",
+  "3e7bef505d2f1518": "Arbeitet",
+  "fca621ce75cd82ea": "Nichts läuft",
+  "91912fd8bbece359": "Handlungsbedarf",
+  "11d8a258788e64ff": "Nichts blockiert oder pausiert",
+  "0941c263d7cd97c4": "Prüfen",
+  "4a5c322f9bd367fa": "Nichts zu prüfen",
+  "edf6ecdbecbc99f6": "Board filtern…",
+  "b3e3bd7cc26197f2": "Board filtern",
+  "794739ac2a723aa4": [["project"], " auf ", ["machine"]],
+  "675ace56292fd9f2": "Nach Projekt filtern",
+  "e13121c85b52f04a": "Unbekanntes Projekt",
+  "f1f55521bea76543": "Board",
+  "6b754a54235de2f6": "Board-Chat",
+  "aed763efb0a6d555": "Neuer Thread",
+  "9eda62107551fc6d": "Alle Projekte",
+  "fd0a7c2b18ce228b": "Nicht begonnen",
+  "73faa8f7bfcc6af0": ["Weckt in ", ["time"]],
+  "2b4a4be06fd56a35": "Wird gestartet",
+  "fa90ec38a4bb5663": "Arbeitet",
+  "8a2fc02a44b55f2e": ["Arbeitet seit ", ["duration"]],
+  "97c6f3f34cfe2014": "Genehmigung",
+  "870c750c81e0eaf1": "Eingabe",
+  "3873f8611b0c8e22": "Gast",
+  "8a2bea1df682031d": "Nutzungslimit",
+  "69bdb96ce3333eb5": "Fehlgeschlagen",
+  "2d84f2abd5fe5225": "Plan bereit",
+  "dbcd5da29dab45b2": "Zurück aufs Board",
+  "c0dbc66b67d5006c": "jetzt",
+  "538be910e3d45829": "Für später aufheben",
+  "ee2e4562ff3c6874": "Wartet",
+  "1be1778e943fe158": "Zu prüfen",
+  "04e9f114513ca514": "Für später aufheben",
+  "098b2e0341cf7f03": "Die Umgebung dieses Projekts wird noch geladen. Versuche es gleich noch einmal.",
+  "1e2785229ffbed9e": "Für dieses Projekt ist kein Anbieter verfügbar.",
+  "4003200b93bf115c": "Er kann noch auf dem Board erscheinen. Sieh dort nach, bevor du es erneut versuchst.",
+  "ebbe3cfa2798d1cd": "Notiz konnte nicht gespeichert werden",
+  "3ba5bce85cd67e58": "Die Notiz wurde gespeichert, steht aber vielleicht nicht unter „Später“",
+  "419436be37c43741": "Wenn die Karte nicht unter „Später“ steht, wähle dort „Für später aufheben“.",
+  "f8ab74f081e94130": "Board-Chat konnte nicht gestartet werden",
+  "78de6812267acd16": "Jemand hat diesen Thread zuerst auf einem anderen Gerät begonnen.",
+  "a19284cf84a549bc": "Die Nachricht wurde möglicherweise nicht gesendet",
+  "b1fe60c201787856": "Sie wartet im Eingabefeld des Threads. Prüfe den Thread, bevor du sie erneut sendest.",
+  "a2cd3f9d93e17418": "Prüfe den Thread, bevor du sie erneut sendest.",
+  "32ab230a3bd58e21": "Markdown bearbeiten",
+  "1cedab8040a63e8c": "Klicke auf den Text, um den Markdown-Quelltext dieser Datei mit Fußnoten zu bearbeiten.",
+  "2c32ea76d24fae44": "Du hast das Profillimit erreicht",
+  "d11b8a710e884b24": "Das Profil konnte nicht entfernt werden. Versuch es erneut.",
+  "45bbc136977bac28": "Board"
 }

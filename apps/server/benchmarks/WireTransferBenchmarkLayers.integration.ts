@@ -107,6 +107,7 @@ import * as SourceControlRepositoryService from "../src/sourceControl/SourceCont
 import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
+import * as ApprovalSummaryService from "../src/orchestration-v2/ApprovalSummaryService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
@@ -775,6 +776,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(stageProjectsAndWorkspaces));
 
   return Layer.mergeAll(
+    ApprovalSummaryService.layer,
     ThreadLaunchService.layer,
     layerThreadWorktreeRestore,
     VcsStatusBroadcaster.layer.pipe(

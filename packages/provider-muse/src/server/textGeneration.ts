@@ -395,6 +395,13 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateCommandSummary: ProviderTextGeneration["generateCommandSummary"] = () =>
+    Effect.fail(
+      new TextGenerationError({
+        operation: "generateCommandSummary",
+        detail: "Muse Code cannot explain a command without tools.",
+      }),
+    );
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
@@ -403,6 +410,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateCommandSummary,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 });

@@ -9327,7 +9327,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9336,7 +9340,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9345,7 +9353,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9354,7 +9366,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -14838,7 +14854,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16596,7 +16622,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17377,7 +17410,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -25526,8 +25564,21 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
@@ -25551,11 +25602,21 @@
     " w ustawieniach Kontroli wersji."
   ],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Domyślne (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": [
     "Ten login nie jest już zalogowany, więc ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " używa konta domyślnego."
   ],
   "4e1b110c75783939": "Usuń nadpisanie",
@@ -25701,5 +25762,96 @@
   "c92bbabf1eecd3d7": "Prośby o dołączenie do T3 Connect",
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
-  "db97f5806fa2df30": "Zgłoszona nazwa"
+  "db97f5806fa2df30": "Zgłoszona nazwa",
+  "c9eace4e70275f0a": "Podsumowanie AI",
+  "a802ea4498b2d2cb": "Wyjaśnianie tego polecenia…",
+  "5115edc9e66248ad": "Nie udało się wyjaśnić tego polecenia.",
+  "e77343fbc644b1b1": "Gdy agent prosi o uruchomienie polecenia, pokazuje w Twoim języku, co ono robi. Wyjaśnienie pisze mały model tego samego dostawcy, co za każdym razem zużywa niewielką część Twojego planu.",
+  "a69af4b3c5d0925a": "Przywróć domyślne ustawienie wyjaśniania poleceń",
+  "ae290ee8ee262cb5": "Wyjaśniaj polecenia oczekujące na zatwierdzenie",
+  "a8388ffabcc76bb8": "zatwierdzenie zgoda uprawnienie polecenie powłoka shell podsumowanie wyjaśnij opisz ai",
+  "5aa42209730f0560": ["cache nieznany, bezczynny ", ["duration"]],
+  "7f817e84077d82f9": "cache wygasł",
+  "1f3d83253ed1d52d": ["cache: zostało ", ["duration"]],
+  "85409ca587990be9": "Otwórz tablicę",
+  "4d1e37a72d8fd6ea": "Otwarto wątek w pełnym widoku",
+  "4e4e9cf4e5e0ff3c": "Skopiowano polecenie. Wklej je w terminalu wątku.",
+  "ca277758a5bbbe7d": ["Uruchom to w terminalu wątku: ", ["command"]],
+  "872101e5878e24e1": "Nowe wątki tego projektu zaczynają się w worktree",
+  "b048ca3c0e0447a9": "Naciśnij Wyślij, aby otworzyć nowy wątek ze swoim tekstem.",
+  "9fdbcee62845b678": "Czat tablicy",
+  "e6e80a244b9aea2f": "Zamknij czat",
+  "e514b0bfa2ef96fe": "Czat",
+  "f21797fabb6d1701": "Otwórz cały wątek",
+  "3ac6d64da5ac20ff": "Dodaj projekt, aby rozpocząć czat tablicy.",
+  "7c3ab3a4cd4b526c": "W tym projekcie nie można tu rozpocząć nowych wątków.",
+  "cc3f7cd25ecf740c": ["Nie możesz rozpoczynać wątków w ", ["project"], "."],
+  "eeb15914a968b515": [["project"], " nie ma teraz połączenia."],
+  "b20a513cca7ca27d": ["Zapytaj o swoje wątki. Czat działa w ", ["project"], "."],
+  "de77ede80bfbf383": "Co wymaga mojej uwagi?",
+  "87ed29b789abc2e3": "Wiadomość czatu tablicy",
+  "e2b70a5ed5326516": "Ten wątek nie jest tutaj wczytany. Otwórz cały wątek, aby go zobaczyć.",
+  "8d617c0c31703e28": "Ten wątek jeszcze się nie rozpoczął. Otwórz cały wątek, aby wysłać pierwszą wiadomość.",
+  "2de4e7ce372bf528": "Zanotuj myśl…",
+  "f06b4491b8167ae7": "Notatka na później",
+  "d872da342cdba5a7": "Zapisz notatkę na później",
+  "9d10c920d4881e60": ["Notatka mieści do ", ["limit"], " znaków."],
+  "9d80b4b6c2f55783": "Dodaj projekt, aby zapisywać notatki na później.",
+  "7948392c3b55bf08": [
+    "Zapisane w ",
+    ["project"],
+    ". Nic się nie uruchomi, dopóki tego nie wyślesz."
+  ],
+  "d3bceea42ffd1f6a": "Później",
+  "9749ff1b6ee79cb4": "Nic nie odłożono",
+  "ee6cadd140318be6": "Uśpione",
+  "cf9421aa64c951cd": "Brak uśpionych wątków",
+  "3e7bef505d2f1518": "Pracuje",
+  "fca621ce75cd82ea": "Nic nie jest uruchomione",
+  "91912fd8bbece359": "Wymaga działania",
+  "11d8a258788e64ff": "Nic nie jest zablokowane ani wstrzymane",
+  "0941c263d7cd97c4": "Przegląd",
+  "4a5c322f9bd367fa": "Nie ma nic do sprawdzenia",
+  "edf6ecdbecbc99f6": "Filtruj tablicę…",
+  "b3e3bd7cc26197f2": "Filtruj tablicę",
+  "794739ac2a723aa4": [["project"], " na ", ["machine"]],
+  "675ace56292fd9f2": "Filtruj według projektu",
+  "e13121c85b52f04a": "Nieznany projekt",
+  "f1f55521bea76543": "Tablica",
+  "6b754a54235de2f6": "Czat tablicy",
+  "aed763efb0a6d555": "Nowy wątek",
+  "9eda62107551fc6d": "Wszystkie projekty",
+  "fd0a7c2b18ce228b": "Nie rozpoczęto",
+  "73faa8f7bfcc6af0": ["Wybudzenie za ", ["time"]],
+  "2b4a4be06fd56a35": "Uruchamianie",
+  "fa90ec38a4bb5663": "Pracuje",
+  "8a2fc02a44b55f2e": ["Pracuje ", ["duration"]],
+  "97c6f3f34cfe2014": "Zatwierdzenie",
+  "870c750c81e0eaf1": "Wejście",
+  "3873f8611b0c8e22": "Gość",
+  "8a2bea1df682031d": "Limit użycia",
+  "69bdb96ce3333eb5": "Niepowodzenie",
+  "2d84f2abd5fe5225": "Plan gotowy",
+  "dbcd5da29dab45b2": "Przywróć na tablicę",
+  "c0dbc66b67d5006c": "teraz",
+  "538be910e3d45829": "Odłóż na później",
+  "ee2e4562ff3c6874": "Oczekuje",
+  "1be1778e943fe158": "Do sprawdzenia",
+  "04e9f114513ca514": "Odłóż na później",
+  "098b2e0341cf7f03": "Środowisko tego projektu jeszcze się wczytuje. Spróbuj ponownie za chwilę.",
+  "1e2785229ffbed9e": "Dla tego projektu nie ma dostępnego dostawcy.",
+  "4003200b93bf115c": "Może się jeszcze pojawić na tablicy. Sprawdź ją, zanim spróbujesz ponownie.",
+  "ebbe3cfa2798d1cd": "Nie udało się zapisać notatki",
+  "3ba5bce85cd67e58": "Notatka została zapisana, ale może nie być w „Później”",
+  "419436be37c43741": "Jeśli jej karty nie ma w „Później”, wybierz na niej „Odłóż na później”.",
+  "f8ab74f081e94130": "Nie udało się rozpocząć czatu tablicy",
+  "78de6812267acd16": "Ktoś wcześniej rozpoczął ten wątek na innym urządzeniu.",
+  "a19284cf84a549bc": "Wiadomość mogła nie zostać wysłana",
+  "b1fe60c201787856": "Czeka w polu wiadomości wątku. Sprawdź wątek, zanim wyślesz ją ponownie.",
+  "a2cd3f9d93e17418": "Sprawdź wątek, zanim wyślesz ją ponownie.",
+  "32ab230a3bd58e21": "Edytuj Markdown",
+  "1cedab8040a63e8c": "Kliknij tekst, aby edytować źródło Markdown tego pliku wraz z przypisami.",
+  "2c32ea76d24fae44": "Osiągnięto limit profili",
+  "d11b8a710e884b24": "Nie udało się usunąć profilu. Spróbuj ponownie.",
+  "45bbc136977bac28": "Tablica"
 }

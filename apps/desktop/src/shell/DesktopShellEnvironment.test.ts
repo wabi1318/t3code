@@ -659,6 +659,7 @@ describe("DesktopShellEnvironment", () => {
             yield* TestClock.adjust("30 seconds");
             assert.isTrue(Option.getOrThrow(yield* Fiber.join(published)).discovered);
             assert.equal(env.PATH, "/fish/bin:/usr/bin");
+            assert.isTrue(yield* service.environmentDiscovered);
             return true;
           }),
       }).pipe(Effect.provide(Logger.layer([])));

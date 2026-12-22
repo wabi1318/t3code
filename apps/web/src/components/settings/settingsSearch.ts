@@ -1133,6 +1133,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "approval-summaries",
+    title: msg("Explain commands awaiting approval"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("approval permission command shell summary summarize explain describe ai")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",

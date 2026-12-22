@@ -8476,7 +8476,11 @@
           [
             "term",
             "select",
-            { "cr": "demande de modification", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8485,7 +8489,11 @@
           [
             "term",
             "select",
-            { "cr": "demandes de modification", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9922,7 +9930,14 @@
   "d798a7103ebbbc98": ["ctx ", ["tokens"], " utilisés"],
   "9e6374bd107a4fa5": [["count"], "+ tours"],
   "963e203f9bf14e21": [
-    ["count", "plural", { "one": [["count"], " tour"], "other": [["count"], " tours"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tour"],
+        "other": [["count"], " tours"]
+      }
+    ]
   ],
   "4a5a67914cbe4157": "succès du cache n/d",
   "cebcf466833e7b5e": ["succès du cache ", ["percent"], " %"],
@@ -13757,7 +13772,17 @@
   "ec4bf0bce12d6b9c": "Association...",
   "3e42814d5a07cf27": "Associer",
   "2fa87a620c5db1e0": "Associer une pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " veut fusionner dans ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " veut fusionner dans ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Impossible d’enregistrer l’accès des mainteneurs",
   "0132728080519974": [
     "Impossible de copier le lien de la ",
@@ -15351,7 +15376,14 @@
   "90084d8fffa782d8": "Associée par vous",
   "d7ed527e069220cf": "Créée depuis ce fil",
   "8f6d43742110dd63": "Associée par l’agent",
-  "a3d03da7c8b9912e": ["associée", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "associée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Trouvée dans la pile",
   "edd5611a96a67013": "Écartée",
   "3d6039f3e56f6448": "En attente de l’état de l’hôte",
@@ -15384,10 +15416,24 @@
   "5f029a6440de2840": "Éléments associés indisponibles",
   "f4c3f09d10b451b3": "L’environnement du fil n’est pas disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " associée"], "other": [["count"], " associées"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " associée"],
+        "other": [["count"], " associées"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " ouverte"], "other": [["count"], " ouvertes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ouverte"],
+        "other": [["count"], " ouvertes"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Surveillance : l’agent se réveille quand les checks se terminent, que quelqu’un commente ou que la branche entre en conflit",
   "15a560968264b0ed": "Ouvrir",
@@ -16085,7 +16131,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -23944,8 +23999,21 @@
   "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
   "6bfbb7478e35f0f6": "dictionnaire",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",
@@ -23969,11 +24037,21 @@
     " dans les réglages de Gestion de versions."
   ],
   "a21254b9f28477f8": ["Compte ", ["label"], " pour ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Par défaut (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Par défaut (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Par défaut",
   "9074ac3bf0bf490a": [
     "Cet identifiant n’est plus connecté, ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " utilise donc le compte par défaut."
   ],
   "4e1b110c75783939": "Supprimer le remplacement",
@@ -24119,5 +24197,100 @@
   "c92bbabf1eecd3d7": "Demandes d’accès à T3 Connect",
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
-  "db97f5806fa2df30": "Nom déclaré"
+  "db97f5806fa2df30": "Nom déclaré",
+  "c9eace4e70275f0a": "Résumé par IA",
+  "a802ea4498b2d2cb": "Explication de cette commande…",
+  "5115edc9e66248ad": "Impossible d’expliquer cette commande.",
+  "e77343fbc644b1b1": "Quand un agent demande à exécuter une commande, affiche dans votre langue ce qu’elle fait. Un petit modèle du même fournisseur rédige l’explication, ce qui consomme chaque fois un peu de votre forfait.",
+  "a69af4b3c5d0925a": "Réinitialiser l’explication des commandes à la valeur par défaut",
+  "ae290ee8ee262cb5": "Expliquer les commandes en attente d’approbation",
+  "a8388ffabcc76bb8": "approbation autorisation permission commande shell résumé résumer expliquer décrire ia ai",
+  "5aa42209730f0560": ["cache inconnu, inactif ", ["duration"]],
+  "7f817e84077d82f9": "cache expiré",
+  "1f3d83253ed1d52d": ["cache : encore ", ["duration"]],
+  "85409ca587990be9": "Ouvrir le tableau",
+  "4d1e37a72d8fd6ea": "Fil ouvert en plein écran",
+  "4e4e9cf4e5e0ff3c": "Commande copiée. Collez-la dans le terminal du fil.",
+  "ca277758a5bbbe7d": ["Exécutez-la dans le terminal du fil : ", ["command"]],
+  "872101e5878e24e1": "Les nouveaux fils de ce projet démarrent dans un worktree",
+  "b048ca3c0e0447a9": "Appuyez sur Envoyer pour ouvrir un nouveau fil avec votre texte.",
+  "9fdbcee62845b678": "Discussion du tableau",
+  "e6e80a244b9aea2f": "Fermer la discussion",
+  "e514b0bfa2ef96fe": "Discussion",
+  "f21797fabb6d1701": "Ouvrir le fil complet",
+  "3ac6d64da5ac20ff": "Ajoutez un projet pour lancer une discussion du tableau.",
+  "7c3ab3a4cd4b526c": "Ce projet ne peut pas accueillir de nouveaux fils ici.",
+  "cc3f7cd25ecf740c": ["Vous ne pouvez pas lancer de fils dans ", ["project"], "."],
+  "eeb15914a968b515": [["project"], " n’est pas connecté pour le moment."],
+  "b20a513cca7ca27d": [
+    "Posez vos questions sur vos fils. La discussion s’exécute dans ",
+    ["project"],
+    "."
+  ],
+  "de77ede80bfbf383": "Qu’est-ce qui demande mon attention ?",
+  "87ed29b789abc2e3": "Message de la discussion du tableau",
+  "e2b70a5ed5326516": "Ce fil n’est pas chargé ici. Ouvrez le fil complet pour le voir.",
+  "8d617c0c31703e28": "Ce fil n’a pas commencé. Ouvrez le fil complet pour envoyer son premier message.",
+  "2de4e7ce372bf528": "Notez une idée…",
+  "f06b4491b8167ae7": "Note pour plus tard",
+  "d872da342cdba5a7": "Enregistrer la note pour plus tard",
+  "9d10c920d4881e60": ["Une note contient jusqu’à ", ["limit"], " caractères."],
+  "9d80b4b6c2f55783": "Ajoutez un projet pour enregistrer des notes pour plus tard.",
+  "7948392c3b55bf08": [
+    "Conservée dans ",
+    ["project"],
+    ". Rien ne s’exécute tant que vous ne l’envoyez pas."
+  ],
+  "d3bceea42ffd1f6a": "Plus tard",
+  "9749ff1b6ee79cb4": "Rien de mis de côté",
+  "ee6cadd140318be6": "Reportés",
+  "cf9421aa64c951cd": "Aucun fil reporté",
+  "3e7bef505d2f1518": "En cours",
+  "fca621ce75cd82ea": "Rien en cours",
+  "91912fd8bbece359": "Action requise",
+  "11d8a258788e64ff": "Rien de bloqué ni en pause",
+  "0941c263d7cd97c4": "Examiner",
+  "4a5c322f9bd367fa": "Rien à examiner",
+  "edf6ecdbecbc99f6": "Filtrer le tableau…",
+  "b3e3bd7cc26197f2": "Filtrer le tableau",
+  "794739ac2a723aa4": [["project"], " sur ", ["machine"]],
+  "675ace56292fd9f2": "Filtrer par projet",
+  "e13121c85b52f04a": "Projet inconnu",
+  "f1f55521bea76543": "Tableau",
+  "6b754a54235de2f6": "Discussion du tableau",
+  "aed763efb0a6d555": "Nouveau fil",
+  "9eda62107551fc6d": "Tous les projets",
+  "fd0a7c2b18ce228b": "Pas commencé",
+  "73faa8f7bfcc6af0": ["Réveil dans ", ["time"]],
+  "2b4a4be06fd56a35": "Démarrage",
+  "fa90ec38a4bb5663": "En cours",
+  "8a2fc02a44b55f2e": ["En cours depuis ", ["duration"]],
+  "97c6f3f34cfe2014": "Approbation",
+  "870c750c81e0eaf1": "Entrée",
+  "3873f8611b0c8e22": "Invité",
+  "8a2bea1df682031d": "Limite d’utilisation",
+  "69bdb96ce3333eb5": "Échec",
+  "2d84f2abd5fe5225": "Plan prêt",
+  "dbcd5da29dab45b2": "Remettre sur le tableau",
+  "c0dbc66b67d5006c": "maintenant",
+  "538be910e3d45829": "Garder pour plus tard",
+  "ee2e4562ff3c6874": "En attente",
+  "1be1778e943fe158": "À examiner",
+  "04e9f114513ca514": "Garder pour plus tard",
+  "098b2e0341cf7f03": "L’environnement de ce projet est encore en cours de chargement. Réessayez dans un instant.",
+  "1e2785229ffbed9e": "Aucun fournisseur n’est disponible pour ce projet.",
+  "4003200b93bf115c": "Il peut encore apparaître sur le tableau. Vérifiez-y avant de réessayer.",
+  "ebbe3cfa2798d1cd": "Impossible d’enregistrer la note",
+  "3ba5bce85cd67e58": "La note est enregistrée, mais elle n’est peut-être pas dans « Plus tard »",
+  "419436be37c43741": "Si sa carte n’est pas dans « Plus tard », choisissez « Garder pour plus tard » sur celle-ci.",
+  "f8ab74f081e94130": "Impossible de lancer la discussion du tableau",
+  "78de6812267acd16": "Quelqu’un a commencé ce fil plus tôt depuis un autre appareil.",
+  "a19284cf84a549bc": "Le message n’a peut-être pas été envoyé",
+  "b1fe60c201787856": "Il attend dans la zone de saisie du fil. Vérifiez le fil avant de le renvoyer.",
+  "a2cd3f9d93e17418": "Vérifiez le fil avant de le renvoyer.",
+  "32ab230a3bd58e21": "Modifier le Markdown",
+  "1cedab8040a63e8c": "Cliquez sur le texte pour modifier la source Markdown de ce fichier contenant des notes de bas de page.",
+  "2c32ea76d24fae44": "Vous avez atteint la limite de profils",
+  "d11b8a710e884b24": "Impossible de supprimer le profil. Réessayez.",
+  "45bbc136977bac28": "Tableau"
 }

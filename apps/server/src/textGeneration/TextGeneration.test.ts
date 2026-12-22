@@ -96,6 +96,8 @@ const layerEmptySourceControlRegistry = Layer.effect(
 
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
+  "ready, primary disabled for project",
+  "ready, text generator shares its id",
   "pending",
   "exhausted",
   "not installed",
@@ -120,6 +122,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       options: [{ id: "thinking", value: false }],
     };
     const calls: ModelSelection[] = [];
+    const summaryCalls: ModelSelection[] = [];
     const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
       const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
       const snapshot: ServerProvider = {
@@ -174,10 +177,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         enabled: true,
         snapshot: makeStaticSnapshot(snapshot),
         orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
-        textGeneration: makeRecordingTextGeneration(
-          calls,
-          JSON.stringify({ title: "Generated title" }),
-        ),
+        textGeneration: {
+          ...makeRecordingTextGeneration(calls, JSON.stringify({ title: "Generated title" })),
+          generateCommandSummary: (input) =>
+            Effect.sync(() => {
+              summaryCalls.push(input.modelSelection);
+              return { summary: "Lists files." };
+            }),
+        },
       };
     });
     const settingsLayer = ServerSettings.layerTest({
@@ -188,10 +195,26 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         },
       },
       defaultModelSelection: threadDefault,
-      ...(primaryState === "disabled, fallback disabled for project"
+      ...(primaryState.endsWith("disabled for project")
         ? {
             projectSettingsOverrides: {
-              [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
+              [projectId]: {
+                providerInstances: {
+                  [primaryState.startsWith("ready") ? primary : fallback]: { enabled: false },
+                },
+              },
+            },
+          }
+        : {}),
+      ...(primaryState === "ready, text generator shares its id"
+        ? {
+            textGenerators: {
+              [primary]: {
+                kind: "openaiCompatible",
+                baseUrl: "https://text-generator.test/v1",
+                apiKey: "test-key",
+                enabled: true,
+              },
             },
           }
         : {}),
@@ -215,6 +238,22 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
+    yield* service
+      .generateCommandSummary({
+        cwd: "/tmp",
+        command: "ls",
+        language: "English",
+        modelSelection: selection,
+        projectId,
+      })
+      .pipe(Effect.exit);
+    expect(summaryCalls).toEqual(
+      primaryState === "ready" ||
+        primaryState === "ready, text generator shares its id" ||
+        primaryState === "pending"
+        ? [selection]
+        : [],
+    );
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",
@@ -227,14 +266,17 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         projectId,
       })
       .pipe(Effect.exit);
-    if (primaryState === "disabled, fallback disabled for project") {
+    if (
+      primaryState === "disabled, fallback disabled for project" ||
+      primaryState === "ready, text generator shares its id"
+    ) {
       expect(Exit.isFailure(generated)).toBe(true);
       expect(calls).toEqual([]);
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
     expect(calls).toEqual([
-      primaryState === "ready" || primaryState === "pending"
+      primaryState.startsWith("ready") || primaryState === "pending"
         ? selection
         : primaryState === "disabled, thread default model cannot generate text"
           ? {
