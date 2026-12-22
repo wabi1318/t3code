@@ -386,6 +386,19 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+export class ThreadManagementCompactionFailedError extends Schema.TaggedError<ThreadManagementCompactionFailedError>()(
+  "ThreadManagementCompactionFailedError",
+  {
+    threadId: ThreadId,
+    runId: RunId,
+    status: Schema.NullOr(Schema.String),
+  },
+) {
+  override get message(): string {
+    return "Compacting the thread did not finish successfully, so it was not moved to Later.";
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -429,6 +442,7 @@ export const ThreadManagementError = Schema.Union([
   ThreadManagementDurableRunProjectionError,
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementWorktreeRestoreError,
+  ThreadManagementCompactionFailedError,
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
@@ -544,6 +558,17 @@ export interface ThreadManagementServiceShape {
   readonly waitForThread: (
     input: ThreadManagementWaitInput,
   ) => Effect.Effect<ThreadManagementWaitResult, ThreadManagementError>;
+  /**
+   * Compacts the thread with `/compact`, then snoozes it once that run completes.
+   * A failed or timed-out compaction leaves the thread awake.
+   */
+  readonly snoozeAfterCompaction: (input: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly messageId: MessageId;
+    readonly snoozedUntil: string;
+  }) => Effect.Effect<{ readonly sequence: number }, ThreadManagementFailure>;
   /** Waits for the agent's run and automatic follow-ups before settling.
    * A new user turn or an unsuccessful ending leaves the thread active. */
   readonly settleAfterRun: (input: {
@@ -1403,6 +1428,69 @@ const make = Effect.gen(function* () {
     return settledResult(yield* readRuns.pipe(Effect.flatMap(evaluate)));
   });
 
+  const snoozeAfterCompaction: ThreadManagementServiceShape["snoozeAfterCompaction"] = Effect.fn(
+    "orchestrationV2.threadManagement.snoozeAfterCompaction",
+  )(function* (input) {
+    const sent = yield* sendToThread({
+      projectId: input.projectId,
+      threadId: input.threadId,
+      commandId: input.commandId,
+      messageId: input.messageId,
+      text: "/compact",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const finish = Effect.gen(function* () {
+      const { run, timedOut } = yield* waitForThread({
+        projectId: input.projectId,
+        threadId: input.threadId,
+        runId: sent.run.id,
+        timeoutMs: SETTLE_AFTER_RUN_WAIT_MS,
+      });
+      if (timedOut || run?.status !== "completed") {
+        return yield* new ThreadManagementCompactionFailedError({
+          threadId: input.threadId,
+          runId: sent.run.id,
+          status: run?.status ?? null,
+        });
+      }
+      // A message sent while compaction ran means the user chose to keep working here.
+      const { runs } = yield* getProjectThreadRecords(input, ["runs"]);
+      const laterRuns = runs.filter(
+        (candidate) => candidate.ordinal > run.ordinal && !cancelledBeforeStart(candidate),
+      );
+      if (laterRuns.length > 0) {
+        const { messages } = yield* getProjectThreadRecords(input, ["messages"], {
+          messageRunIds: laterRuns.map((candidate) => candidate.id),
+          messageRoles: ["user"],
+        });
+        if (
+          messages.some(
+            (message) =>
+              message.createdBy === "user" &&
+              message.notification === undefined &&
+              message.delegatedCompletion === undefined &&
+              message.scheduledTaskId === undefined,
+          )
+        ) {
+          return { sequence: yield* orchestrator.getThreadEventSequence(input.threadId) };
+        }
+      }
+      const snoozed = yield* dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make(`${input.commandId}:snooze`),
+        threadId: input.threadId,
+        snoozedUntil: input.snoozedUntil,
+      });
+      return { sequence: snoozed.sequence };
+    });
+    // Keep waiting after the caller's connection drops, as an agent's settle does.
+    const completion = yield* Effect.forkIn(layerScope)(finish);
+    return yield* Fiber.join(completion);
+  });
+
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
     "orchestrationV2.threadManagement.settleAfterRun",
   )(function* (input) {
@@ -2254,6 +2342,7 @@ const make = Effect.gen(function* () {
     isProviderInstanceEnabledForProject,
     hasReceipt,
     waitForThread,
+    snoozeAfterCompaction,
     settleAfterRun,
     settleThread,
     interruptThread,

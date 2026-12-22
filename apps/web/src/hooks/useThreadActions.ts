@@ -11,8 +11,10 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  CommandId,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  MessageId,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -44,6 +46,7 @@ import {
 } from "../lib/archivedThreadsState";
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
+import { randomUUID } from "../lib/utils";
 import { m } from "../i18n/messages";
 import { readLocalApi } from "../localApi";
 import {
@@ -341,6 +344,9 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  const snoozeAfterCompactionMutation = useAtomCommand(threadEnvironment.snoozeAfterCompaction, {
+    reportFailure: false,
+  });
   const unsnoozeThreadMutation = useOrchestrationCommand(
     threadEnvironment.unsnooze,
     { reportFailure: false },
@@ -1140,6 +1146,57 @@ export function useThreadActions() {
     return result;
   };
 
+  const snoozeAfterCompaction = async (target: ScopedThreadRef, snoozedUntil: string) => {
+    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadSnoozeUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    const permissionFailure = threadOperationFailure(target);
+    if (permissionFailure) return permissionFailure;
+    const resolved = resolveThreadTarget(target);
+    if (resolved === null) {
+      return snoozeThread(target, snoozedUntil);
+    }
+    if (!canSnooze(resolved.thread, { now: new Date().toISOString() })) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadSnoozeBlockedError({
+            environmentId: resolved.threadRef.environmentId,
+            threadId: resolved.threadRef.threadId,
+          }),
+        ),
+      );
+    }
+    const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
+    const result = await snoozeAfterCompactionMutation({
+      environmentId: target.environmentId,
+      input: {
+        projectId: resolved.thread.projectId,
+        threadId: target.threadId,
+        commandId: CommandId.make(randomUUID()),
+        messageId: MessageId.make(randomUUID()),
+        snoozedUntil,
+      },
+    });
+    if (result._tag !== "Success") {
+      action.finish();
+      return result;
+    }
+    showThreadUndoNotice({
+      action: "Snoozed",
+      claim: action,
+      undo: () => runUndoPlan(target, ThreadUndo.planThreadUndo("snooze")),
+      failureTitle: m(msg("Failed to wake thread")),
+    });
+    return result;
+  };
+
   const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) => {
     let cancelledOnDevice = false;
     return ThreadUndo.executeThreadUndo(
@@ -1214,6 +1271,7 @@ export function useThreadActions() {
     settleThread,
     unsettleThread,
     snoozeThread,
+    snoozeAfterCompaction,
     unsnoozeThread,
     pinThread,
     unpinThread,

@@ -4366,6 +4366,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
+  snoozeAfterCompaction: "orchestration.snoozeAfterCompaction",
   getTurnItem: "orchestration.getTurnItem",
   summarizeApproval: "orchestration.summarizeApproval",
   launchThread: "orchestration.launchThread",
@@ -4481,6 +4482,22 @@ export const OrchestrationV2DispatchCommandResult = Schema.Struct({
   sequence: NonNegativeInt,
 });
 export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;
+
+export const OrchestrationV2SnoozeAfterCompactionInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  commandId: CommandId,
+  messageId: MessageId,
+  snoozedUntil: IsoDateTime,
+});
+export type OrchestrationV2SnoozeAfterCompactionInput =
+  typeof OrchestrationV2SnoozeAfterCompactionInput.Type;
+
+export const OrchestrationV2SnoozeAfterCompactionResult = Schema.Struct({
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2SnoozeAfterCompactionResult =
+  typeof OrchestrationV2SnoozeAfterCompactionResult.Type;
 
 const OrchestrationV2ProjectionRecordField = Schema.Literals([
   "runs",
@@ -4861,6 +4878,16 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
   },
 ) {}
 
+export class OrchestrationV2SnoozeAfterCompactionError extends Schema.TaggedError<OrchestrationV2SnoozeAfterCompactionError>()(
+  "OrchestrationV2SnoozeAfterCompactionError",
+  {
+    threadId: ThreadId,
+    message: Schema.String,
+    detail: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
 export class OrchestrationV2GetThreadProjectionError extends Schema.TaggedError<OrchestrationV2GetThreadProjectionError>()(
   "OrchestrationV2GetThreadProjectionError",
   {
@@ -5205,6 +5232,10 @@ export const OrchestrationV2RpcSchemas = {
   dispatchCommand: {
     input: OrchestrationV2Command,
     output: OrchestrationV2DispatchCommandResult,
+  },
+  snoozeAfterCompaction: {
+    input: OrchestrationV2SnoozeAfterCompactionInput,
+    output: OrchestrationV2SnoozeAfterCompactionResult,
   },
   getTurnDiff: {
     input: OrchestrationGetTurnDiffInput,

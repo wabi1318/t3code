@@ -6,6 +6,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
@@ -18,9 +19,11 @@ import {
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -470,6 +473,145 @@ it.effect(
       const waited = yield* Fiber.join(waiter);
       expect(waited.run?.id).toBe(firstRun.id);
       expect(waited.run?.status).toBe("completed");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([
+  {
+    outcome: "completed" as const,
+    laterUserMessage: false,
+    expected: "success" as const,
+    snoozes: true,
+  },
+  {
+    outcome: "completed" as const,
+    laterUserMessage: true,
+    expected: "success" as const,
+    snoozes: false,
+  },
+  {
+    outcome: "failed" as const,
+    laterUserMessage: false,
+    expected: "failure" as const,
+    snoozes: false,
+  },
+])(
+  "snoozeAfterCompaction handles a $outcome compact run with laterUserMessage=$laterUserMessage",
+  ({ outcome, laterUserMessage, expected, snoozes }) => {
+    const projectId = ProjectId.make(`project:thread-management:later:${outcome}`);
+    const threadId = ThreadId.make(`thread:thread-management:later:${outcome}`);
+    const snoozedUntil = "9999-12-31T23:59:59.000Z";
+    const layer = makeLayer();
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Save for later",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const beforeSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const compactRun = yield* Deferred.make<OrchestrationV2Run>();
+      const watcher = yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId,
+          afterSequence: beforeSequence,
+          eventType: "run.created",
+        })
+        .pipe(
+          Stream.filter(({ event }) => event.type === "run.created" && event.payload.ordinal === 1),
+          Stream.runForEach(({ event }) =>
+            event.type === "run.created"
+              ? Deferred.succeed(compactRun, event.payload).pipe(Effect.asVoid)
+              : Effect.void,
+          ),
+          Effect.forkChild,
+        );
+
+      const snoozing = yield* threads
+        .snoozeAfterCompaction({
+          projectId,
+          threadId,
+          commandId: CommandId.make(`${threadId}:compact`),
+          messageId: MessageId.make(`${threadId}:compact-message`),
+          snoozedUntil,
+        })
+        .pipe(Effect.forkChild);
+
+      const run = yield* Deferred.await(compactRun);
+      const running = yield* orchestrator.getThreadProjection(threadId);
+      expect(running.thread.snoozedUntil ?? null).toBeNull();
+      expect(running.messages.find((message) => message.id === run.userMessageId)?.text).toBe(
+        "/compact",
+      );
+
+      if (laterUserMessage) {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:follow-up`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:follow-up-message`),
+          text: "Keep working on this.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:run-${outcome}`),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload:
+              outcome === "completed"
+                ? { ...run, status: "completed", startedAt: now, completedAt: now }
+                : { ...run, status: "failed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+
+      const result = yield* Effect.result(Fiber.join(snoozing));
+      yield* Fiber.interrupt(watcher);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      expect(result._tag).toBe(expected === "success" ? "Success" : "Failure");
+      if (snoozes) {
+        expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
+        yield* threads.dispatch({
+          type: "thread.unsnooze",
+          commandId: CommandId.make(`${threadId}:unsnooze`),
+          threadId,
+          reason: "user",
+        });
+        expect(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.snoozedUntil ?? null,
+        ).toBeNull();
+      } else {
+        if (result._tag === "Failure") {
+          expect(result.failure).toBeInstanceOf(
+            ThreadManagementService.ThreadManagementCompactionFailedError,
+          );
+        }
+        expect(projection.thread.snoozedUntil ?? null).toBeNull();
+        expect(projection.thread.snoozedAt ?? null).toBeNull();
+      }
     }).pipe(Effect.provide(layer));
   },
 );

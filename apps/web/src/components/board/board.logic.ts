@@ -1,4 +1,6 @@
+import { resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
@@ -8,6 +10,7 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
+import type { ServerProvider } from "@t3tools/contracts";
 
 import { threadHasStarted } from "../../lib/chatThreadActions";
 
@@ -158,6 +161,24 @@ export function resolveBoardStartTarget<Project>(input: {
   if (project === undefined) return { _tag: "no-project" };
   if (input.isRefused(project)) return { _tag: "forbidden", project };
   return { _tag: usable(project) ? "ready" : "offline", project };
+}
+
+/** Whether the thread's provider advertises `/compact` for this thread's workspace. */
+export function threadSupportsCompaction(input: {
+  readonly thread: Pick<EnvironmentThreadShell, "modelSelection" | "worktreePath">;
+  readonly project: Pick<EnvironmentProject, "workspaceRoot"> | null;
+  readonly providers: ReadonlyArray<ServerProvider>;
+}): boolean {
+  const cwd = input.thread.worktreePath ?? input.project?.workspaceRoot ?? null;
+  const provider = input.providers.find(
+    (candidate) => candidate.instanceId === input.thread.modelSelection.instanceId,
+  );
+  return (
+    provider !== undefined &&
+    provider.enabled &&
+    provider.availability !== "unavailable" &&
+    resolveProviderSlashCommandsForCwd(provider, cwd).some((command) => command.name === "compact")
+  );
 }
 
 export function matchesBoardQuery(

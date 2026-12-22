@@ -54,12 +54,14 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import {
+  readThreadShell,
   useDelegatedUnderParent,
   useHiddenThreadKeys,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
 } from "../../state/entities";
+import { useEnvironmentProviders } from "../../state/environments";
 import { environmentIdsKey } from "../../state/environmentAtomList";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSessionStatesAtom, sessionHasScope } from "../../state/session";
@@ -82,6 +84,8 @@ import {
   matchesBoardQuery,
   partitionBoardThreads,
   resolveBoardStartTarget,
+  threadNotStarted,
+  threadSupportsCompaction,
   type BoardColumn,
   type BoardStartProject,
   type BoardStartTarget,
@@ -238,11 +242,19 @@ export function BoardPage() {
   const serverConfigs = useServerConfigs();
   const hiddenThreadKeys = useHiddenThreadKeys();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
+  const providersByEnvironment = useEnvironmentProviders();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const nowMinute = useNowMinute();
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const inboxVersion = useSyncExternalStore(boardInbox.subscribe, boardInbox.getSnapshot);
-  const { settleThread, snoozeThread, unsnoozeThread } = useThreadActions();
+  const { settleThread, snoozeThread, snoozeAfterCompaction, unsnoozeThread } = useThreadActions();
+  const laterPendingRef = useRef<Set<string>>(new Set());
+  const [laterPendingKeys, setLaterPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const markLaterPending = (key: string, pending: boolean) => {
+    if (pending) laterPendingRef.current.add(key);
+    else laterPendingRef.current.delete(key);
+    setLaterPendingKeys(new Set(laterPendingRef.current));
+  };
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const startBoardChat = useStartBoardChat();
   const saveBoardNote = useSaveBoardNote();
@@ -487,8 +499,36 @@ export function BoardPage() {
         toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
       }
     });
-  const setAsideForLater = (ref: ScopedThreadRef) =>
-    snooze(ref, { snoozedUntil: INDEFINITE_SNOOZE_UNTIL });
+  const setAsideForLater = (ref: ScopedThreadRef) => {
+    const key = scopedThreadKey(ref);
+    if (laterPendingRef.current.has(key)) return;
+    const thread = readThreadShell(ref);
+    const project =
+      thread === null
+        ? null
+        : (projectByKey.get(projectKeyOf(thread.environmentId, thread.projectId)) ?? null);
+    const compactFirst =
+      thread !== null &&
+      !threadNotStarted(thread) &&
+      connectedEnvironmentIds.includes(ref.environmentId) &&
+      threadSupportsCompaction({
+        thread,
+        project,
+        providers: providersByEnvironment.get(ref.environmentId) ?? [],
+      });
+    if (!compactFirst) {
+      snooze(ref, { snoozedUntil: INDEFINITE_SNOOZE_UNTIL });
+      return;
+    }
+    markLaterPending(key, true);
+    void snoozeAfterCompaction(ref, INDEFINITE_SNOOZE_UNTIL)
+      .then((result) => {
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
+        }
+      })
+      .finally(() => markLaterPending(key, false));
+  };
   const wake = (ref: ScopedThreadRef) =>
     void unsnoozeThread(ref).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -650,6 +690,7 @@ export function BoardPage() {
                             onSettle={settle}
                             onSnooze={snooze}
                             onLater={setAsideForLater}
+                            laterPending={laterPendingKeys.has(scopedThreadKey(ref))}
                             onWake={wake}
                           />
                         );

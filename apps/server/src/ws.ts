@@ -85,6 +85,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   OrchestrationV2DispatchCommandError,
+  OrchestrationV2SnoozeAfterCompactionError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
@@ -2801,6 +2802,18 @@ export const layerWsRpc = (
                   }),
                 ),
             ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction]: (input) =>
+          threadManagement.snoozeAfterCompaction(input).pipe(
+            Effect.mapError((cause) => {
+              const detail = userFacingDispatchErrorMessage(cause);
+              return new OrchestrationV2SnoozeAfterCompactionError({
+                threadId: input.threadId,
+                message: detail ?? cause.message,
+                ...(detail === undefined ? {} : { detail }),
+                cause,
+              });
+            }),
           ),
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>

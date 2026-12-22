@@ -331,6 +331,12 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    snoozeAfterCompaction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:snooze-after-compaction",
+      tag: ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
+      scheduler,
+      concurrency,
+    }),
     unsnooze: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unsnooze",
       execute: withShellReceipt(unsnoozeThread),
