@@ -197,7 +197,25 @@ describe("Antigravity permissions and questions", () => {
         title: "Run command",
         rawInput: { CommandLine: " ", command_line: "git status --short\r", cwd: null },
       }),
-    ).toEqual({ prompt: "git status --short\r" });
+    ).toEqual({ prompt: "git status --short\r", isShellCommand: true });
+
+    expect(
+      present({
+        toolCallId: "mcp-command",
+        kind: "other",
+        title: "Run deploy tool",
+        rawInput: { command: "restart" },
+      }),
+    ).toEqual({ prompt: "restart" });
+
+    expect(
+      present({
+        toolCallId: "cmd-cut",
+        kind: "execute",
+        title: "Run command",
+        rawInput: { CommandLine: "echo start\n\n[Command truncated]" },
+      }),
+    ).toEqual({ prompt: "echo start\n\n[Command truncated]" });
 
     expect(
       present({
@@ -206,7 +224,7 @@ describe("Antigravity permissions and questions", () => {
         title: "Run command",
         rawInput: { CommandLine: longCommand },
       }),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     expect(
       present({
@@ -276,7 +294,7 @@ describe("Antigravity permissions and questions", () => {
         parsePermissionRequest(idOnlyLongRequest),
         trackedLong,
       ),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     const trackedLongUpdated = normalizeAntigravityToolCall(
       mergeToolCallState(
@@ -304,7 +322,7 @@ describe("Antigravity permissions and questions", () => {
         parsePermissionRequest(idOnlyLongUpdatedRequest),
         trackedLongUpdated,
       ),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     const trackedClearedInitial = normalizeAntigravityToolCall(
       parseToolUpdate({
@@ -416,7 +434,7 @@ describe("Antigravity permissions and questions", () => {
         parsedSubjectCommand,
         trackedClearedInitial,
       ),
-    ).toBeUndefined();
+    ).toEqual({ prompt: "git diff --stat", isShellCommand: true });
     expect(parsedSubjectCommand.detail).toBe("git diff --stat");
 
     expect(

@@ -1877,6 +1877,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isFalse(settings.enablePreviewTunnel);
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.isFalse(settings.promptSuggestionsEnabled);
+      assert.isFalse(settings.approvalSummariesEnabled);
       assert.equal(settings.defaultRuntimeMode, "approval-required");
       assert.deepEqual(settings.projectSettingsOverrides, {});
 

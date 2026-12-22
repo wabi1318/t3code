@@ -433,6 +433,28 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("explains a command without tools over launch args that turn them on", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ summary: "Lists files." }),
+        launchArgs: "--config features.shell_tool=true --enable shell_tool",
+        requireArg:
+          '--config features.apps=false --config features.shell_tool=false --config features.view_image=false --config web_search="disabled"',
+        forbidArg: "--enable",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateCommandSummary({
+            cwd: process.cwd(),
+            command: "ls",
+            language: "English",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.summary).toBe("Lists files.");
+        }),
+    ),
+  );
+
   it.effect.each([
     { cliVersion: null, strict: false, expected: true },
     { cliVersion: "0.174.0", cliProbeVersion: "0.160.0", strict: true, expected: false },
@@ -539,6 +561,8 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
 
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
+  "ready, primary disabled for project",
+  "ready, text generator shares its id",
   "pending",
   "exhausted",
   "not installed",
@@ -569,6 +593,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       options: [{ id: "thinking", value: false }],
     };
     const calls: ModelSelection[] = [];
+    const summaryCalls: ModelSelection[] = [];
     const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
       const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
       const snapshot: ServerProvider = {
@@ -652,6 +677,11 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           generateBranchName: () => Effect.die("unused"),
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          generateCommandSummary: (input) =>
+            Effect.sync(() => {
+              summaryCalls.push(input.modelSelection);
+              return { summary: "Lists files." };
+            }),
           generateThreadTitle: (input) =>
             Effect.sync(() => {
               calls.push(input.modelSelection);
@@ -676,15 +706,24 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
               },
             },
             defaultModelSelection: threadDefault,
-            ...(primaryState.endsWith("fallback disabled for project")
+            ...(primaryState.endsWith("disabled for project")
               ? {
                   projectSettingsOverrides: {
-                    [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
+                    [projectId]: {
+                      providerInstances: {
+                        [primaryState.startsWith("ready") ? primary : fallback]: { enabled: false },
+                      },
+                    },
                   },
                 }
               : {}),
           }),
-          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
+          Layer.mock(TextGenerators.TextGenerators)({
+            runner: () =>
+              primaryState === "ready, text generator shares its id"
+                ? Effect.succeed(() => Effect.die("another vendor"))
+                : Effect.undefined,
+          }),
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
             resolveLink: () => Effect.die("unused"),
           }),
@@ -692,26 +731,47 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ),
       ),
     );
+    const modelSelection =
+      primaryState === "disabled, thread default model cannot generate text"
+        ? threadDefault
+        : selection;
+    // A command waiting for approval never goes to a fallback, whatever the other settings allow.
+    yield* service
+      .generateCommandSummary({
+        cwd: "/tmp",
+        command: "ls",
+        language: "English",
+        modelSelection: selection,
+        projectId,
+      })
+      .pipe(Effect.exit);
+    expect(summaryCalls).toEqual(
+      primaryState === "ready" ||
+        primaryState === "ready, text generator shares its id" ||
+        primaryState === "pending"
+        ? [selection]
+        : [],
+    );
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",
         message: "hello",
         linkedContext: "",
-        modelSelection:
-          primaryState === "disabled, thread default model cannot generate text"
-            ? threadDefault
-            : selection,
+        modelSelection,
         projectId,
       })
       .pipe(Effect.exit);
-    if (primaryState === "disabled, fallback disabled for project") {
+    if (
+      primaryState === "disabled, fallback disabled for project" ||
+      primaryState === "ready, text generator shares its id"
+    ) {
       expect(Exit.isFailure(generated)).toBe(true);
       expect(calls).toEqual([]);
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
     expect(calls).toEqual([
-      primaryState === "ready" ||
+      primaryState.startsWith("ready") ||
       primaryState === "pending" ||
       primaryState === "not installed, fallback disabled for project" ||
       primaryState === "signed out, fallback failed"
@@ -764,6 +824,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
           generateBranchName: () => Effect.die("unused"),
           generateThreadTitle: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          generateCommandSummary: () => Effect.die("unused"),
           generateReviewGuide: (input) =>
             Effect.sync(() => {
               calls.push(input.modelSelection);

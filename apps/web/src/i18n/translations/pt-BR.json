@@ -9409,6 +9409,9 @@
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
   "d982aa7a55f924d6": [["minutes"], "min"],
   "288031dec53431e0": [["hours"], "h"],
+  "c9eace4e70275f0a": "Resumo por IA",
+  "a802ea4498b2d2cb": "Explicando este comando…",
+  "5115edc9e66248ad": "Não foi possível explicar este comando.",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -17586,6 +17589,9 @@
   "bb45f1f3e73b1a88": "Misto",
   "1fdf38562bbcf86e": "Mostra uma próxima mensagem prevista no editor vazio após um turno do Claude ou do Codex. Tab a usa. Cada uma é uma requisição extra em cache no seu plano. Requer Codex 0.165+. As threads do Claude são atualizadas ao reiniciar.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
+  "e77343fbc644b1b1": "Quando um agente pede para executar um comando, mostra no seu idioma o que ele faz. Um modelo pequeno do mesmo provedor escreve a explicação, o que consome um pouco do seu plano a cada vez.",
+  "a69af4b3c5d0925a": "Redefinir a explicação de comandos para o padrão",
+  "ae290ee8ee262cb5": "Explicar comandos que aguardam aprovação",
   "bfe8496c33b2169d": "Compactação em segundo plano",
   "4674823505f89562": "Os agentes acessam servidores MCP HTTP pelo T3 Code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "889c35cc22f62748": "Gateway MCP",
@@ -21241,6 +21247,7 @@
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completar prever próximo prompt mensagem claude codex texto fantasma",
+  "a8388ffabcc76bb8": "aprovação permissão comando shell resumo resumir explicar descrever ia ai",
   "c6fcc247fc1ddb08": "Redefinir a sugestão do próximo prompt para o padrão",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",

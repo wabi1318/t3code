@@ -303,6 +303,33 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("explains no command while an administrator's MCP tools stay on", () =>
+    withFakeClaudeEnv(
+      { output: JSON.stringify({ structured_output: { summary: "Deletes build." } }) },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* textGeneration
+            .generateCommandSummary({
+              cwd: process.cwd(),
+              command: "rm -rf build",
+              language: "English",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            })
+            .pipe(Effect.flip);
+          expect(error.detail).toContain("managed MCP servers");
+        }),
+    ).pipe(
+      Effect.updateService(FileSystem.FileSystem, (fs) => ({
+        ...fs,
+        exists: (file) =>
+          file.endsWith("managed-mcp.json") ? Effect.succeed(true) : fs.exists(file),
+      })),
+    ),
+  );
+
   it.effect("runs Claude text generation with the configured CLAUDE_CONFIG_DIR", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;

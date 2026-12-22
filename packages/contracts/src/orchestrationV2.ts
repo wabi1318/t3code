@@ -2239,6 +2239,11 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       requestId: RuntimeRequestId,
       requestKind: ProviderRequestKind,
       prompt: Schema.optional(Schema.String),
+      /**
+       * Length of the shell command that `prompt` starts with, when its provider can explain it
+       * without using tools. A "command" request can also be a tool or a permission.
+       */
+      shellCommandLength: Schema.optional(NonNegativeInt),
       reason: Schema.optional(Schema.String),
       fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
       appName: Schema.optional(Schema.String),
@@ -4362,6 +4367,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
+  summarizeApproval: "orchestration.summarizeApproval",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
@@ -5055,6 +5061,40 @@ export const OrchestrationV2GetTurnItemResult = Schema.Struct({
 });
 export type OrchestrationV2GetTurnItemResult = typeof OrchestrationV2GetTurnItemResult.Type;
 
+export const OrchestrationV2SummarizeApprovalInput = Schema.Struct({
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  /**
+   * Language tag the summary is written in, such as `ja` or `pt-BR`. Any language, so a new UI
+   * language needs no server update; whoever may ask can also start runs, which cost more.
+   */
+  language: Schema.String.check(
+    Schema.isPattern(/^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i),
+  ),
+});
+export type OrchestrationV2SummarizeApprovalInput =
+  typeof OrchestrationV2SummarizeApprovalInput.Type;
+
+export const OrchestrationV2SummarizeApprovalResult = Schema.Struct({
+  /** Null when no command waits for approval or its provider cannot explain one without tools. */
+  summary: Schema.NullOr(Schema.String),
+});
+export type OrchestrationV2SummarizeApprovalResult =
+  typeof OrchestrationV2SummarizeApprovalResult.Type;
+
+/** Carries no cause: a provider CLI's output can hold account details. The server logs it. */
+export class OrchestrationV2SummarizeApprovalError extends Schema.TaggedError<OrchestrationV2SummarizeApprovalError>()(
+  "OrchestrationV2SummarizeApprovalError",
+  {
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+  },
+) {
+  override get message(): string {
+    return "Failed to summarize the command.";
+  }
+}
+
 const WORKFLOW_SCRIPT_ERROR_MESSAGES = {
   "invalid-path": "Workflow scripts must be absolute .js paths.",
   "root-unavailable": "Script root unavailable.",
@@ -5237,6 +5277,10 @@ export const OrchestrationV2RpcSchemas = {
   subscribeCommandOutput: {
     input: OrchestrationV2SubscribeCommandOutputInput,
     output: OrchestrationV2CommandOutputFrame,
+  },
+  summarizeApproval: {
+    input: OrchestrationV2SummarizeApprovalInput,
+    output: OrchestrationV2SummarizeApprovalResult,
   },
   subscribePromptSuggestion: {
     input: OrchestrationV2SubscribePromptSuggestionInput,

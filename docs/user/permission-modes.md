@@ -13,6 +13,12 @@ Configure the default for new threads in **Settings → Threads → New threads 
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 
+## Command explanations
+
+When a Claude, Codex, or Antigravity agent asks to run a shell command, the web and desktop apps explain it under the command in your display language: what it does, what it changes, and whether that can be undone. A small model from the thread's own provider writes the explanation, so the command goes to no other provider, and each one uses a little of your plan. An explanation can be wrong; the command itself is what runs.
+
+Turn this off in **Settings → Threads → Explain commands awaiting approval**. Other agents show no explanations, and neither does Claude when an administrator manages its MCP servers.
+
 ## Git push hooks below Full access
 
 When an agent below **Full access** opens a PR using T3 Code's built-in pull request tool and the push would execute local Git hooks (`pre-push`, `reference-transaction`, or `hook.<name>.command`), T3 Code prompts you every time—naming the branch and hook files/commands—before pushing.

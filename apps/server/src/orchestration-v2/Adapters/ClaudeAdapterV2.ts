@@ -4642,6 +4642,8 @@ function classifyClaudeNativeTool(toolName: string): ClaudeToolClassification {
       };
 }
 
+const CLAUDE_SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor", "PowerShell"]);
+
 function providerRequestKindFromClaudeTool(toolName: string): ProviderRequestKind {
   return classifyClaudeNativeTool(toolName).requestKind;
 }
@@ -10766,6 +10768,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly parentNodeId?: OrchestrationV2ExecutionNode["id"];
           readonly requestKind: OrchestrationV2RuntimeRequest["kind"];
           readonly prompt?: string;
+          readonly shellCommandLength?: number | undefined;
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
@@ -10860,6 +10863,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   requestId,
                   requestKind: input.requestKind as ProviderRequestKind,
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+                  ...(input.shellCommandLength === undefined
+                    ? {}
+                    : { shellCommandLength: input.shellCommandLength }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
                   ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
                   ...(input.options === undefined ? {} : { options: input.options }),
@@ -14775,9 +14781,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           const requestKind = providerRequestKindFromClaudeTool(toolName);
           // The user approves the command itself; Claude's title and description only summarize it.
-          const command = inputRecordValue(nativeToolInput, "command");
+          const commandInput = inputRecordValue(nativeToolInput, "command");
+          const command =
+            typeof commandInput === "string" && commandInput.trim() !== ""
+              ? commandInput
+              : undefined;
           const prompt =
-            (typeof command === "string" && command.trim() !== "" ? command : undefined) ??
+            command ??
             callbackOptions.title ??
             callbackOptions.description ??
             callbackOptions.decisionReason ??
@@ -14788,6 +14798,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             nativeRequestId,
             requestKind,
             prompt,
+            shellCommandLength: CLAUDE_SHELL_TOOLS.has(toolName) ? command?.length : undefined,
             presentation: claudeApprovalPresentation({
               permissionMode: context.queryPolicy.permissionMode,
               prompt,

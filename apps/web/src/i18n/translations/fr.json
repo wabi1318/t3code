@@ -9431,6 +9431,9 @@
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
   "288031dec53431e0": [["hours"], " h"],
+  "c9eace4e70275f0a": "Résumé par IA",
+  "a802ea4498b2d2cb": "Explication de cette commande…",
+  "5115edc9e66248ad": "Impossible d’expliquer cette commande.",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -17635,6 +17638,9 @@
   "bb45f1f3e73b1a88": "Mixte",
   "1fdf38562bbcf86e": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour Claude ou Codex. Tab l’utilise. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Nécessite Codex 0.165+. Les fils Claude se mettent à jour au redémarrage.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
+  "e77343fbc644b1b1": "Quand un agent demande à exécuter une commande, affiche dans votre langue ce qu’elle fait. Un petit modèle du même fournisseur rédige l’explication, ce qui consomme chaque fois un peu de votre forfait.",
+  "a69af4b3c5d0925a": "Réinitialiser l’explication des commandes à la valeur par défaut",
+  "ae290ee8ee262cb5": "Expliquer les commandes en attente d’approbation",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
   "4674823505f89562": "Les agents accèdent aux serveurs MCP HTTP via T3 Code, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "889c35cc22f62748": "Passerelle MCP",
@@ -21333,6 +21339,7 @@
   "ad9c3407cab83d7a": "workflow historique rétention supprimer anciennes exécutions ignorées webhook history retention skipped runs",
   "ab8f35e31aabf233": "bêta compacter compactage contexte fenêtre de contexte résumer pause codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocomplétion complétion prédire prochain prompt message claude codex texte fantôme",
+  "a8388ffabcc76bb8": "approbation autorisation permission commande shell résumé résumer expliquer décrire ia ai",
   "c6fcc247fc1ddb08": "Réinitialiser la suggestion du prochain prompt à la valeur par défaut",
   "68cb5aca87d53d1d": "bêta mcp serveur passerelle gateway connexion oauth jeton claude codex connecteur proxy",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",

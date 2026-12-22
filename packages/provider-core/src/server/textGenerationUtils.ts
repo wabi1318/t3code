@@ -82,6 +82,15 @@ export function sanitizeThreadTitle(raw: string): string {
   return `${sliceWholeGraphemes(normalized, MAX_THREAD_TITLE_CHARS - 3).trimEnd()}...`;
 }
 
+const MAX_COMMAND_SUMMARY_CHARS = 600;
+
+export function sanitizeCommandSummary(raw: string): string {
+  const summary = raw.trim().replace(/\s+/g, " ");
+  return summary.length <= MAX_COMMAND_SUMMARY_CHARS
+    ? summary
+    : `${sliceWholeGraphemes(summary, MAX_COMMAND_SUMMARY_CHARS - 1).trimEnd()}…`;
+}
+
 function cliLabel(cliName: string): string {
   const capitalized = cliName.charAt(0).toUpperCase() + cliName.slice(1);
   return `${capitalized} CLI (\`${cliName}\`)`;

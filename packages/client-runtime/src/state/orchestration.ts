@@ -193,6 +193,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 300_000,
       idleTtlMs: 300_000,
     }),
+    // A pending approval's command never changes; the TTL keeps an answer while its card is scrolled away.
+    approvalSummary: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:approval-summary",
+      tag: ORCHESTRATION_V2_WS_METHODS.summarizeApproval,
+      staleTimeMs: Number.POSITIVE_INFINITY,
+      idleTtlMs: 60_000,
+    }),
     // Mounted only while a subagent inspector is open; running children change between opens.
     nativeChildWork: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:native-child-work",
