@@ -88,6 +88,7 @@ import {
 } from "./board.logic";
 import { boardChatDrafts, boardNoteDrafts } from "./boardDrafts";
 import { useSaveBoardNote } from "./useSaveBoardNote";
+import { useStartLaterNote } from "./useStartLaterNote";
 import { useStartBoardChat, type BoardChatStart } from "./useStartBoardChat";
 
 export interface BoardSearch {
@@ -246,6 +247,7 @@ export function BoardPage() {
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const startBoardChat = useStartBoardChat();
   const saveBoardNote = useSaveBoardNote();
+  const startLaterNote = useStartLaterNote();
   const connectedEnvironmentIds = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const pagingKey = `${search.project ?? ""}\n${search.q ?? ""}`;
   const [paging, setPaging] = useState<{
@@ -354,6 +356,7 @@ export function BoardPage() {
     });
   const openFullThread = (ref: ScopedThreadRef) =>
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  const startNote = (ref: ScopedThreadRef) => startLaterNote(ref, () => openFullThread(ref));
   const closeChat = () =>
     showInPane({ chatEnvironmentId: undefined, chatThreadId: undefined, newChat: undefined });
   const openNewChat = () => {
@@ -651,6 +654,7 @@ export function BoardPage() {
                             onSnooze={snooze}
                             onLater={setAsideForLater}
                             onWake={wake}
+                            onStart={startNote}
                           />
                         );
                       })

@@ -1,8 +1,13 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { MessageId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
-import { resolveBoardColumn, resolveBoardStartTarget, type BoardColumn } from "./board.logic";
+import {
+  buildLaterNoteStartInput,
+  resolveBoardColumn,
+  resolveBoardStartTarget,
+  type BoardColumn,
+} from "./board.logic";
 
 const NOW = "2026-06-20T12:00:00.000Z";
 const SNOOZED_AT = "2026-06-20T11:00:00.000Z";
@@ -227,4 +232,51 @@ describe("resolveBoardStartTarget", () => {
       ).toEqual(target);
     },
   );
+});
+
+describe("buildLaterNoteStartInput", () => {
+  const note = makeThreadFixture({ title: "Add a license" });
+  const start = {
+    messageId: MessageId.make("message-1"),
+    createdAt: NOW,
+    modelSelection: note.modelSelection,
+    runtimeMode: "full-access" as const,
+  };
+
+  it("sends the note as the first message and lets the server retitle the thread", () => {
+    const input = buildLaterNoteStartInput(note, { ...start, worktree: null });
+    expect(input).toMatchObject({
+      threadId: note.id,
+      message: { text: "Add a license", attachments: [] },
+      titleSeed: "Add a license",
+      dispatchMode: "start",
+    });
+    expect(input.bootstrap).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: "a Git checkout starts from its branch",
+      worktree: { projectCwd: "/repo", baseBranch: "main", startFromOrigin: true },
+      prepareWorktree: { projectCwd: "/repo", baseBranch: "main", startFromOrigin: true },
+    },
+    {
+      // A base ref sent for a plain folder would replace the one its composer remembers.
+      name: "a plain folder leaves the base to the one it remembers",
+      worktree: { projectCwd: "/tasks", plainProjectBaseBranch: "develop", startFromOrigin: false },
+      prepareWorktree: { projectCwd: "/tasks", plainProjectBaseBranch: "develop" },
+    },
+    {
+      name: "a plain folder with no remembered base sends none",
+      worktree: { projectCwd: "/tasks", plainProjectBaseBranch: "", startFromOrigin: false },
+      prepareWorktree: { projectCwd: "/tasks" },
+    },
+  ])("$name", ({ worktree, prepareWorktree }) => {
+    const input = buildLaterNoteStartInput(note, { ...start, worktree });
+    expect(input.bootstrap?.prepareWorktree).toEqual(prepareWorktree);
+    expect(input.bootstrap?.existingThread).toEqual({
+      projectId: note.projectId,
+      title: note.title,
+    });
+  });
 });

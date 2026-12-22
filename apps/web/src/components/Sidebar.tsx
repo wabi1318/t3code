@@ -13,6 +13,8 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
+import { isStartableLaterNote } from "./board/board.logic";
+import { useStartLaterNote } from "./board/useStartLaterNote";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -1957,6 +1959,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const startLaterNote = useStartLaterNote();
+  const startLaterNoteFromRow = (threadRef: ScopedThreadRef) =>
+    startLaterNote(threadRef, () => navigateToThread(threadRef));
   const attemptUnsnooze = (threadRef: ScopedThreadRef) => {
     void (async () => {
       const result = await unsnoozeThread(threadRef);
@@ -4323,6 +4328,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
+                          onStartNote={
+                            isStartableLaterNote(thread, { now: snoozeNow })
+                              ? startLaterNoteFromRow
+                              : undefined
+                          }
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
