@@ -1098,7 +1098,7 @@ describe("shouldLoadPullRequestActivity", () => {
   );
 
   it("loads activity for tabs that render comments, commits, or threads", () => {
-    for (const activeTab of ["summary", "timeline", "code"] as const) {
+    for (const activeTab of ["summary", "comments", "timeline", "code"] as const) {
       expect(pullRequestTabUsesActivity(activeTab)).toBe(true);
       expect(shouldLoadPullRequestActivity({ activeTab })).toBe(true);
     }

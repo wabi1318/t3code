@@ -26,6 +26,7 @@ import {
   type PullRequestActionInput,
   type PullRequestActivity,
   type PullRequestCommentInput,
+  type PullRequestCommentDeleteInput,
   type PullRequestCommentUpdateInput,
   type PullRequestDetail,
   type PullRequestPreview,
@@ -305,6 +306,9 @@ export class PullRequestService extends Context.Service<
     readonly comment: (input: PullRequestCommentInput) => Effect.Effect<void, PullRequestError>;
     readonly updateComment: (
       input: PullRequestCommentUpdateInput,
+    ) => Effect.Effect<void, PullRequestError>;
+    readonly deleteComment: (
+      input: PullRequestCommentDeleteInput,
     ) => Effect.Effect<void, PullRequestError>;
     readonly submitReview: (
       input: PullRequestSubmitReviewInput,
@@ -707,6 +711,9 @@ function withRateLimitBackoff(
     ...(api.updateComment === undefined
       ? {}
       : { updateComment: interactive("updateComment", api.updateComment) }),
+    ...(api.deleteComment === undefined
+      ? {}
+      : { deleteComment: interactive("deleteComment", api.deleteComment) }),
     submitReview: interactive("submitReview", api.submitReview),
     listReviewerCandidates: interactive("listReviewerCandidates", api.listReviewerCandidates),
     setReviewerRequest: interactive("setReviewerRequest", api.setReviewerRequest),
@@ -2818,6 +2825,29 @@ export const make = Effect.gen(function* () {
           kind: input.kind,
           body: input.body,
         }).pipe(Effect.mapError(toPullRequestError("updateComment")));
+      }),
+    );
+
+  const deleteComment: PullRequestService["Service"]["deleteComment"] = (input) =>
+    requireProject(input).pipe(
+      Effect.flatMap((project): Effect.Effect<void, PullRequestError> => {
+        const remove = project.api.deleteComment;
+        if (project.api.capabilities.deleteComment !== true || remove === undefined) {
+          return Effect.fail(
+            new PullRequestOperationError({
+              operation: "deleteComment",
+              detail: "This host cannot delete a comment.",
+            }),
+          );
+        }
+        return remove({
+          cwd: project.project.workspaceRoot,
+          repository: project.repository,
+          host: project.host,
+          number: input.number,
+          commentId: input.commentId,
+          kind: input.kind,
+        }).pipe(Effect.mapError(toPullRequestError("deleteComment")));
       }),
     );
 
@@ -4997,6 +5027,7 @@ export const make = Effect.gen(function* () {
     update: invalidatedByMutation(update),
     comment: invalidatedByMutation(comment),
     updateComment: invalidatedByMutation(updateComment),
+    deleteComment: invalidatedByMutation(deleteComment),
     submitReview: invalidatedByMutation(submitReview),
     replyToThread: invalidatedByMutation(replyToThread),
     setThreadResolution: invalidatedByMutation(setThreadResolution),

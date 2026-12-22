@@ -119,7 +119,7 @@ export function PullRequestDetailTabBar<Tab extends string>({
       inert={inert}
     >
       <ToggleGroup
-        className="shrink-0"
+        className="max-w-full shrink-0 overflow-x-auto"
         size="segmented"
         variant="segmented"
         value={[value]}

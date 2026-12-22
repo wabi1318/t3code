@@ -92,6 +92,10 @@ const BRACKET_LAYOUT_KEYS: Readonly<Record<string, "[" | "]">> = {
   "]": "]",
   "{": "[",
   "}": "]",
+  "［": "[",
+  "］": "]",
+  "｛": "[",
+  "｝": "]",
   "「": "[",
   "」": "]",
   "『": "[",
@@ -232,14 +236,26 @@ export function createKeybindingShortcutMatcher(
   allowDottedIFallback = true,
 ): KeybindingShortcutMatcher {
   const isMac = isMacPlatform(platform);
-  const letterKey = duplicateSymbolLetterKey(event, keyboardLayoutMap);
+  // Command+Shift can report the US glyph even when macOS's JIS layout puts brackets on other keys.
+  const jisBracket =
+    isMac &&
+    event.metaKey &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    (event.code === "BracketRight" || event.code === "Backslash") &&
+    keyboardLayoutMap?.get("BracketRight") === "[" &&
+    keyboardLayoutMap.get("Backslash") === "]"
+      ? keyboardLayoutMap.get(event.code)
+      : undefined;
+  const layoutKey = jisBracket ?? duplicateSymbolLetterKey(event, keyboardLayoutMap);
   const keys =
     !isMac &&
     event.getModifierState?.("AltGraph") &&
     ((!event.ctrlKey && !event.altKey) || !/^[a-z0-9]$/i.test(event.key))
       ? new Set<string>()
-      : letterKey
-        ? new Set([letterKey])
+      : layoutKey
+        ? new Set([layoutKey])
         : resolveEventKeys(
             event,
             isMac && event.altKey ? keyboardLayoutMap : undefined,

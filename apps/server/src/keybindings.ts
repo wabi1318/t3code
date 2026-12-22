@@ -229,12 +229,28 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
       command: "thread.delete",
       when: "!terminalFocus && !rightPanelFocus",
     },
-    rule: {
-      key: "mod+shift+d",
-      command: "thread.delete",
-      when: "!terminalFocus && !rightPanelFocus",
-    },
+    rule: defaultKeybinding("thread.delete", "mod+shift+d"),
   },
+  ...["mod+shift+d", "mod+shift+backspace"].map(
+    (key) =>
+      ({
+        id: `thread.delete:${key}:in-panel-v1`,
+        replace: true,
+        alongside: { key, command: "thread.delete", when: "!terminalFocus && !rightPanelFocus" },
+        rule: defaultKeybinding("thread.delete", key),
+      }) as const,
+  ),
+  ...(
+    [
+      ["mod+alt+arrowup", "sidebar.previousProject"],
+      ["mod+alt+arrowdown", "sidebar.nextProject"],
+    ] as const
+  ).map(([key, command]) => ({
+    id: `${command}:terminal-focus-v1`,
+    replace: true,
+    alongside: { key, command, when: "!terminalFocus" },
+    rule: defaultKeybinding(command, key),
+  })),
   {
     id: "pullRequest.open:mod+shift+o-v1",
     replace: true,

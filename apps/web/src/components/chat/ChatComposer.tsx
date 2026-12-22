@@ -270,7 +270,6 @@ import {
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerStatusLine } from "./ComposerStatusLine";
-import { getDisplayModelName } from "./providerIconUtils";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -1304,13 +1303,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? selectedModelForPicker
       : (normalizeModelSlug(selectedModelForPicker, selectedProvider) ?? selectedModelForPicker);
   })();
-
-  const selectedModelOption = modelOptionsByInstance
-    .get(selectedModelSelection.instanceId)
-    ?.find((model) => model.slug === selectedModelSelection.model);
-  const selectedModelDisplayName = selectedModelOption
-    ? getDisplayModelName(selectedModelOption)
-    : selectedModelSelection.model;
 
   const [composerCursor, setComposerCursor] = useState(() => {
     const value = isLiteralPendingAnswer ? (activePendingProgress?.customAnswer ?? prompt) : prompt;
@@ -5058,9 +5050,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       </div>
       <ComposerStatusLine
         environmentId={environmentId}
-        model={selectedModelDisplayName}
         harness={selectedProviderEntry?.displayName ?? null}
-        effort={selectedPromptEffort}
         contextWindow={props.contextWindow}
         promptCacheUsage={
           // A starting or running turn keeps refreshing the cache, and another model has its own.

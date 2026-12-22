@@ -279,7 +279,8 @@ it("keeps a merge and a review on the head the reader was shown until they load 
   await screen.rerender(panel());
   await expect.element(screen.getByText(/still applies to shown-h/)).toBeVisible();
   await merge();
-  await screen.getByRole("button", { name: "Review pull request" }).click();
+  await screen.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Approve" }).click();
   // The composer popup is portalled outside the rendered tree.
   await page.getByRole("button", { name: "Submit review" }).click();
   await vi.waitFor(() => expect(sent("verdict")).toEqual(["shown-head"]));

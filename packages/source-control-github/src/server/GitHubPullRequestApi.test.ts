@@ -559,7 +559,13 @@ const SUBJECT_SCOPE_QUERY = "PullRequestSubject";
 const subjectScope = (subjectId: string, pullRequestId: string) => ({
   data: {
     repository: { pullRequest: { id: pullRequestId } },
-    node: { __typename: "IssueComment", id: subjectId, pullRequest: { id: pullRequestId } },
+    node: {
+      __typename: "IssueComment",
+      id: subjectId,
+      viewerDidAuthor: true,
+      viewerCanDelete: true,
+      pullRequest: { id: pullRequestId },
+    },
   },
 });
 
@@ -2815,6 +2821,63 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("deletes only the viewer's own deletable comments on the selected pull request", () =>
+    Effect.gen(function* () {
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const input = {
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        number: 7,
+        commentId: "IC_1",
+        kind: "issue-comment" as const,
+      };
+      const { data } = subjectScope(input.commentId, "PR_kwDOA");
+      for (const mismatch of [
+        { viewerDidAuthor: false },
+        { viewerCanDelete: false },
+        { pullRequest: { id: "PR_other" } },
+      ]) {
+        mockedExecute.mockReturnValueOnce(
+          Effect.succeed(
+            output(encodeJson({ data: { ...data, node: { ...data.node, ...mismatch } } })),
+          ),
+        );
+        const error = yield* Effect.flip(cli.deleteComment(input));
+        expect(error._tag).toBe("GitHubSubjectScopeError");
+      }
+      expect(mockedExecute).toHaveBeenCalledTimes(3);
+      route(
+        [SUBJECT_SCOPE_QUERY, { data }],
+        ["deleteIssueComment(", { data: { deleteIssueComment: { clientMutationId: null } } }],
+      );
+      yield* cli.deleteComment(input);
+      expect(variablesOf("deleteIssueComment(")).toEqual([{ commentId: "IC_1" }]);
+      route(
+        [
+          SUBJECT_SCOPE_QUERY,
+          {
+            data: {
+              ...data,
+              node: {
+                ...data.node,
+                __typename: "PullRequestReviewComment",
+                id: "RC_2",
+                reviewCommentPullRequest: data.node.pullRequest,
+              },
+            },
+          },
+        ],
+        [
+          "deletePullRequestReviewComment(",
+          { data: { deletePullRequestReviewComment: { clientMutationId: null } } },
+        ],
+      );
+      yield* cli.deleteComment({ ...input, kind: "review-comment", commentId: "RC_2" });
+      expect(variablesOf("deletePullRequestReviewComment(")).toEqual([{ commentId: "RC_2" }]);
+    }),
+  );
+
   it.effect("confirms a given subject belongs to the named pull request, then reacts to it", () =>
     Effect.gen(function* () {
       route([SUBJECT_SCOPE_QUERY, subjectScope("IC_1", "PR_kwDOA")]);
@@ -2849,6 +2912,8 @@ layer("GitHubPullRequestApi.layer", (it) => {
                 node: {
                   __typename: "IssueComment",
                   id: "IC_99",
+                  viewerDidAuthor: true,
+                  viewerCanDelete: true,
                   pullRequest: { id: "PR_someOtherOne" },
                 },
               },

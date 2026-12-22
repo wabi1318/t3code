@@ -59,6 +59,7 @@ import {
   ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
+  Trash2Icon,
   Undo2Icon,
   UnplugIcon,
   UserRoundIcon,
@@ -138,7 +139,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -828,6 +829,7 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
+  onDeleteSettled?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
@@ -910,6 +912,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onCommitRename,
     onContextMenu,
     onAcknowledgeWoke,
+    onDeleteSettled,
     onFileDropThreads,
     onRenameTitleChange,
     onSettle,
@@ -1151,6 +1154,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     event.stopPropagation();
     onUnsettle(threadRef);
+  };
+  const handleDeleteSettledClick = (event: ReactMouseEvent) => {
+    event.stopPropagation();
+    onDeleteSettled?.(threadRef);
   };
   const handleUnsnoozeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1819,6 +1826,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     // Outline rows show no time, so the hover controls take their own room instead of covering
     // the traits at the end of the line.
     const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+    const deleteLabel = messages(msg({ context: "verb, delete the thread" })`Delete`);
     return (
       <li
         data-thread-item={threadKey}
@@ -1940,7 +1948,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                  "group/sidebar-slim-actions relative ml-auto flex h-6 shrink-0 items-center justify-end",
                   !outline && "min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -1952,9 +1960,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
-                    ((variantAction === "settle" && showSnoozeButton) || outline) &&
+                    ((variantAction === "settle" && showSnoozeButton) ||
+                      variantAction === "unsettle" ||
+                      outline) &&
                       !isWoke &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
+                    variantAction === "unsettle" &&
+                      !isWoke &&
+                      "group-has-[:focus-visible]/sidebar-slim-actions:pointer-events-none group-has-[:focus-visible]/sidebar-slim-actions:absolute group-has-[:focus-visible]/sidebar-slim-actions:right-0 group-has-[:focus-visible]/sidebar-slim-actions:opacity-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     // A Woke label stays in the layout, or the buttons slide from under the pointer.
                     snoozeMenuOpen && !isWoke && "pointer-events-none absolute right-0 opacity-0",
@@ -2035,29 +2048,40 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : !props.settlementSupported &&
                   (variantAction === "unsettle" || !showSnoozeButton) ? null : variantAction ===
                   "unsettle" ? (
-                  <SharedTooltipTrigger
-                    side="right"
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`Un-settle thread`}
-                        onClick={handleUnsettleClick}
-                        onPointerDown={handleActionPointerDown}
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                          isWoke && "group-any-hover/sidebar-row:static",
-                          controlsTakeRoom,
-                        )}
-                      />
-                    }
-                    label={
-                      <>
-                        <T>Un-settle thread</T>
-                      </>
-                    }
-                  >
-                    <Undo2Icon className="mb-px size-3.5" />
-                  </SharedTooltipTrigger>
+                  <span className="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100">
+                    {onDeleteSettled && canOperateThread ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        label={deleteLabel}
+                        render={
+                          <Button
+                            variant="ghost-destructive"
+                            size="icon-xs"
+                            aria-label={deleteLabel}
+                            onClick={handleDeleteSettledClick}
+                            onPointerDown={(event) => event.stopPropagation()}
+                          />
+                        }
+                      >
+                        <Trash2Icon aria-hidden />
+                      </SharedTooltipTrigger>
+                    ) : null}
+                    <SharedTooltipTrigger
+                      side="right"
+                      label={<T>Un-settle thread</T>}
+                      render={
+                        <Button
+                          variant="ghost-muted"
+                          size="icon-xs"
+                          aria-label={gt`Un-settle thread`}
+                          onClick={handleUnsettleClick}
+                          onPointerDown={handleActionPointerDown}
+                        />
+                      }
+                    >
+                      <Undo2Icon aria-hidden />
+                    </SharedTooltipTrigger>
+                  </span>
                 ) : (
                   <span
                     className={cn(

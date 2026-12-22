@@ -342,10 +342,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Approved earlier changes`,
     Icon: CircleCheckIcon,
     toneClassName: "text-emerald-600 dark:text-emerald-300/90",
-    ringClassName: "ring-2 ring-emerald-500 dark:ring-emerald-400",
-    staleRingClassName:
-      "ring-2 ring-[color-mix(in_srgb,var(--color-emerald-500)_35%,var(--background))] dark:ring-[color-mix(in_srgb,var(--color-emerald-400)_35%,var(--background))]",
-    fillClassName: "fill-emerald-500 dark:fill-emerald-400",
     badgeVariant: "success",
   },
   "changes-requested": {
@@ -356,9 +352,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Changes requested earlier changes`,
     Icon: CircleXIcon,
     toneClassName: "text-destructive",
-    ringClassName: "ring-2 ring-destructive",
-    staleRingClassName: "ring-2 ring-[color-mix(in_srgb,var(--destructive)_35%,var(--background))]",
-    fillClassName: "fill-destructive",
     badgeVariant: "error",
   },
   dismissed: {
@@ -368,10 +361,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Review dismissed earlier changes`,
     Icon: CircleDashedIcon,
     toneClassName: "text-muted-foreground/70",
-    ringClassName: "ring-2 ring-muted-foreground/60",
-    staleRingClassName:
-      "ring-2 ring-[color-mix(in_srgb,var(--contrast-muted-foreground)_30%,var(--background))]",
-    fillClassName: "fill-muted-foreground",
     badgeVariant: "outline",
   },
 } as const satisfies Record<
@@ -381,24 +370,12 @@ const REVIEW_OUTCOME_PRESENTATION = {
     staleLabel: string | Msg;
     Icon: typeof CircleCheckIcon;
     toneClassName: string;
-    ringClassName: string;
-    staleRingClassName: string;
-    fillClassName: string;
     badgeVariant: "success" | "error" | "outline";
   }
 >;
 
 export function pullRequestReviewOutcomeToneClassName(outcome: PullRequestReviewOutcome): string {
   return REVIEW_OUTCOME_PRESENTATION[outcome].toneClassName;
-}
-
-// Mix rings with the background to prevent avatars showing through their overlap.
-export function pullRequestReviewOutcomeRingClassName(
-  outcome: PullRequestReviewOutcome,
-  stale = false,
-): string {
-  const presentation = REVIEW_OUTCOME_PRESENTATION[outcome];
-  return stale ? presentation.staleRingClassName : presentation.ringClassName;
 }
 
 export function pullRequestReviewOutcomeStaleLabel(
@@ -420,28 +397,6 @@ export function PullRequestReviewOutcomeIcon({
     <presentation.Icon
       aria-hidden
       className={cn("size-3.5 shrink-0", presentation.toneClassName, className)}
-    />
-  );
-}
-
-// Ring color alone blends into colorful bot avatars; the glyph gives each verdict a shape.
-export function PullRequestReviewOutcomeAvatarBadge({
-  outcome,
-  stale = false,
-}: {
-  outcome: PullRequestReviewOutcome;
-  stale?: boolean;
-}) {
-  const presentation = REVIEW_OUTCOME_PRESENTATION[outcome];
-  return (
-    <presentation.Icon
-      aria-hidden
-      strokeWidth={3}
-      className={cn(
-        "absolute -right-1 -bottom-1 size-3 text-background",
-        presentation.fillClassName,
-        stale && "opacity-50",
-      )}
     />
   );
 }

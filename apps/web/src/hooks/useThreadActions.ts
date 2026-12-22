@@ -490,7 +490,7 @@ export function useThreadActions() {
 
   const deleteThread = async (
     target: ScopedThreadRef,
-    opts: { deletedThreadKeys?: ReadonlySet<string> } = {},
+    opts: { deletedThreadKeys?: ReadonlySet<string>; promptForWorktreeCleanup?: boolean } = {},
   ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
@@ -573,8 +573,11 @@ export function useThreadActions() {
     const environmentConfig = appAtomRegistry
       .get(environmentServerConfigsAtom)
       .get(threadRef.environmentId);
+    const promptForWorktreeCleanup = opts.promptForWorktreeCleanup !== false;
     const family =
-      environmentConfig?.shellThreadFamilies === true && thread.worktreePath !== null
+      promptForWorktreeCleanup &&
+      environmentConfig?.shellThreadFamilies === true &&
+      thread.worktreePath !== null
         ? await loadThreadFamily({
             environmentId: threadRef.environmentId,
             input: { threadId: threadRef.threadId },
@@ -659,7 +662,9 @@ export function useThreadActions() {
         [...knownProjects, ...currentLiveProjects, ...freshArchived.value.projects],
       );
     };
-    const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
+    const orphanedWorktreePath = promptForWorktreeCleanup
+      ? await findOrphanedWorktreePath(survivingThreads)
+      : null;
     const displayWorktreePath = orphanedWorktreePath
       ? formatWorktreePathForDisplay(orphanedWorktreePath)
       : null;

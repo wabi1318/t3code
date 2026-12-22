@@ -287,7 +287,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       addedKey: "mod+shift+d",
       command: "thread.delete",
       when: "!terminalFocus && !rightPanelFocus",
-      addedWhen: "!terminalFocus && !rightPanelFocus",
+      addedWhen: "!terminalFocus",
+      migratedWhen: "!terminalFocus",
     },
   ] as const)(
     "adds a late default to $command once",
@@ -318,6 +319,9 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const service = yield* Keybindings.Keybindings;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+alt+p", command: "sidebar.searchProjects", when: "!terminalFocus" },
+        { key: "mod+alt+arrowup", command: "sidebar.previousProject", when: "!terminalFocus" },
+        { key: "mod+alt+arrowdown", command: "sidebar.nextProject", when: "!terminalFocus" },
+        { key: "mod+alt+j", command: "sidebar.nextProject", when: "editableFocus" },
         { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
         {
           key: "mod+arrowleft",
@@ -327,6 +331,12 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         { key: "mod+shift+arrowright", command: "sideChat.next", when: "rightPanelFocus" },
         { key: "mod+alt+9", command: "sideChat.next" },
         { key: "mod+shift+d", command: "composer.dictation", when: "!terminalFocus" },
+        ...["mod+shift+d", "mod+shift+backspace"].map((key) => ({
+          key,
+          command: "thread.delete" as const,
+          when: "!terminalFocus && !rightPanelFocus",
+        })),
+        { key: "mod+alt+backspace", command: "thread.delete", when: "!editableFocus" },
         { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
         { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
       ]);
@@ -335,6 +345,16 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepStrictEqual(
         rules.filter((r) => r.command === "sidebar.searchProjects"),
         [{ key: "mod+shift+p", command: "sidebar.searchProjects", when: "!terminalFocus" }],
+      );
+      assert.deepStrictEqual(
+        rules.filter(
+          (r) => r.command === "sidebar.previousProject" || r.command === "sidebar.nextProject",
+        ),
+        [
+          { key: "mod+alt+arrowup", command: "sidebar.previousProject" },
+          { key: "mod+alt+arrowdown", command: "sidebar.nextProject" },
+          { key: "mod+alt+j", command: "sidebar.nextProject", when: "editableFocus" },
+        ],
       );
       assert.deepStrictEqual(
         rules.filter((r) => r.command === "thread.pin"),
@@ -372,6 +392,14 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepStrictEqual(
         rules.filter((r) => r.command === "composer.dictation"),
         [{ key: "mod+alt+d", command: "composer.dictation", when: "!terminalFocus" }],
+      );
+      assert.deepStrictEqual(
+        rules.filter((r) => r.command === "thread.delete"),
+        [
+          { key: "mod+shift+d", command: "thread.delete", when: "!terminalFocus" },
+          { key: "mod+shift+backspace", command: "thread.delete", when: "!terminalFocus" },
+          { key: "mod+alt+backspace", command: "thread.delete", when: "!editableFocus" },
+        ],
       );
       yield* service.syncDefaultKeybindingsOnStartup;
       assert.deepStrictEqual(yield* readKeybindingsConfig(keybindingsConfigPath), rules);

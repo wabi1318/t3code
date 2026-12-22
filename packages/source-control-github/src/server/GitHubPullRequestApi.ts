@@ -246,6 +246,9 @@ export class GitHubSubjectScopeError extends Schema.TaggedError<GitHubSubjectSco
   },
 ) {
   override get message(): string {
+    if (this.operation === "deleteComment") {
+      return "Only your own deletable comments on this pull request can be removed.";
+    }
     return "The named subject did not belong to the named pull request.";
   }
 }
@@ -898,6 +901,15 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly kind: "issue-comment" | "review-comment";
       readonly body: string;
     }) => Effect.Effect<void, GitHubPullRequestApiError>;
+
+    readonly deleteComment: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly number: number;
+      readonly commentId: string;
+      readonly kind: "issue-comment" | "review-comment";
+    }) => Effect.Effect<void, GitHubPullRequestApiError>;
   }
 >()("@t3tools/source-control-github/server/GitHubPullRequestApi") {}
 
@@ -1382,7 +1394,7 @@ export const make = Effect.gen(function* () {
   };
 
   /** Mutations follow node IDs; reject IDs from other PRs. */
-  const subjectBelongsToPullRequest = (input: {
+  const readSubject = (input: {
     readonly cwd: string;
     readonly repository: string;
     readonly host: string;
@@ -1393,8 +1405,11 @@ export const make = Effect.gen(function* () {
     const { owner, name } = parseRepositorySelector(input.repository);
     return client
       .PullRequestSubject({ owner, name, number: input.number, subjectId: input.subjectId })
-      .pipe(graphql({ ...input, allowReserve: true }), Effect.map(isSubjectOfPullRequest));
+      .pipe(graphql({ ...input, allowReserve: true }));
   };
+
+  const subjectBelongsToPullRequest = (input: Parameters<typeof readSubject>[0]) =>
+    readSubject(input).pipe(Effect.map(isSubjectOfPullRequest));
 
   const requireThreadOfPullRequest = (input: {
     readonly cwd: string;
@@ -3589,6 +3604,27 @@ export const make = Effect.gen(function* () {
         ),
         Effect.asVoid,
       );
+    }),
+
+    deleteComment: Effect.fn("GitHubPullRequestApi.deleteComment")(function* (input) {
+      const target = { ...input, subjectId: input.commentId, operation: "deleteComment" };
+      const subject = yield* readSubject(target);
+      const node = subject.node;
+      if (
+        !isSubjectOfPullRequest(subject) ||
+        node?.__typename !==
+          (input.kind === "issue-comment" ? "IssueComment" : "PullRequestReviewComment") ||
+        !node.viewerDidAuthor ||
+        !node.viewerCanDelete
+      ) {
+        return yield* new GitHubSubjectScopeError({ cwd: input.cwd, operation: target.operation });
+      }
+      const variables = { commentId: node.id };
+      yield* (
+        input.kind === "issue-comment"
+          ? client.DeleteIssueComment(variables).pipe(Effect.asVoid)
+          : client.DeleteReviewComment(variables).pipe(Effect.asVoid)
+      ).pipe(graphql(target));
     }),
 
     updateComment: Effect.fn("GitHubPullRequestApi.updateComment")(function (input) {

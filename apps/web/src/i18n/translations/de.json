@@ -14016,9 +14016,8 @@
   "ba3461d203c55cc3": "Wird geladen...",
   "eeae993d86e0ba3b": "Diff laden",
   "c12888742e7bd0ce": "Auf diese Datei wurde gepusht, seit du sie als angesehen markiert hast.",
-  "d4ccbc96f4d05950": "Geändert",
-  "6594b013f63d2a3a": "Angesehen",
   "687f81dd084a5ab0": "Der Rest dieses Diffs konnte nicht geladen werden.",
+  "6615693e70c77e21": "Datei anzeigen",
   "cf44cf4e3479ea7a": "Alle Commits",
   "d27b1db7f856ec3a": "Dieser Host speichert nicht zentral, welche Dateien du gelesen hast, daher werden diese Häkchen von dieser Umgebung gespeichert. Sie folgen dir zwischen den damit verbundenen Apps, aber die eigene Weboberfläche des Hosts zeigt sie nicht an.",
   "25d20be14de81560": [
@@ -14062,44 +14061,6 @@
   "6d4506b6f3c8fade": "Mit Kommentar wieder öffnen",
   "aaa212f81aa6483f": "Wird veröffentlicht...",
   "c79b18d50cc65904": "Mit Kommentar schließen",
-  "446f0c6ecafe2aef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Review für ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "Änderungsanfrage",
-              "mr": "Merge Request",
-              "other": "Pull Request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " Kommentar ausstehend"
-        ],
-        "other": [
-          "Review für ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "Änderungsanfrage",
-              "mr": "Merge Request",
-              "other": "Pull Request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " Kommentare ausstehend"
-        ]
-      }
-    ]
-  ],
   "293f5b8cb9b64943": [
     [
       "term",
@@ -14264,6 +14225,7 @@
   "24ea0f1c7bd46287": "Auto-Merge (Fast-Forward-Merge)",
   "741d4bddef45ab29": "Der Host hat es abgelehnt. Ein Rebase hält beim ersten Commit an, der sich nicht sauber anwenden lässt; ein Update mit Merge-Commit kann trotzdem funktionieren.",
   "3cd3193f5c545013": "Übersicht",
+  "53b4f58f3361e990": "Kommentare",
   "f0917488c89a8f51": "CI",
   "024ec064a9f0b185": "Leitfaden",
   "74e3163daa24f352": "Zeitleiste",
@@ -14707,7 +14669,6 @@
   "0bfeccb3889fefd7": "Kommentieren",
   "c92c71007261fb79": "Review abgeschickt",
   "1549a5d96bbb3b25": "Genehmigen",
-  "f398801cdffd7c63": "Von dir genehmigt",
   "7a05b13179a956f4": "Ohne Schreibzugriff ist deine Genehmigung sichtbar, zählt aber nicht zu den erforderlichen Reviews.",
   "0521b5748d7f17ca": "Änderungen anfordern",
   "3b15f9504d621ef8": "Das Review konnte nicht abgeschickt werden",
@@ -14728,6 +14689,8 @@
   "44b65fb5f641b6fd": [["logins"], " konnte nicht um ein Review gebeten werden"],
   "c81c997e722aef52": ["Die Review-Anfrage an ", ["logins"], " konnte nicht zurückgezogen werden"],
   "52cc62b0f93983f8": "Der Host hat es abgelehnt. Prüfe, ob du Schreibzugriff auf dieses Repository hast und diese Personen noch Zugriff darauf haben.",
+  "90f080e6b199c90b": "Review angefragt",
+  "5b01f7c1f72f3686": ["Erneut ein Review von ", ["login"], " anfordern"],
   "012ee99f555bf037": "Review anfordern",
   "eeb5b2248e1ba3db": "Um jemanden um ein Review zu bitten, ist Schreibzugriff auf dieses Repository nötig",
   "da4bc0f2539f6270": "Personen mit Zugriff durchsuchen",
@@ -15036,6 +14999,7 @@
   "bffbde386696893e": "Die Beschreibung konnte nicht gespeichert werden",
   "0ef3723cf80d8aa9": "Der Kommentar konnte nicht gespeichert werden",
   "ee7d53813ea9aa39": "Kommentar auf dem Host öffnen",
+  "cfee8f5e5fa679de": "Kommentarlink kopieren",
   "bc8ccbc339c3b31e": [
     [
       "count",
@@ -15047,6 +15011,7 @@
     ]
   ],
   "801cd3f59a6edbbd": "Beheben",
+  "20c83b48a198fdc3": ["Offen (", ["count"], ")"],
   "0887eae742bd79c9": [
     [
       "count",
@@ -15082,6 +15047,7 @@
     ]
   ],
   "f7551c16659295e4": ["Kommentare (", ["count"], ")"],
+  "524502dc5c16f66c": "Alle Kommentare anzeigen",
   "d2c79b84220983ed": "Kommentare filtern",
   "3ce1cc488235b668": [
     [
@@ -15132,6 +15098,7 @@
   "f939b7f9017d62b6": "Anzeigen",
   "2e3383ea80b314bd": "Bot-Kommentare",
   "5d74e0f8203d214e": "Gelöst oder verworfen",
+  "6336971156697bdd": "Keine offenen Diskussionen.",
   "98707f319f98bb28": "Noch keine Kommentare.",
   "3c9a17a702c9f5e4": [
     "Nur ",
@@ -15618,6 +15585,8 @@
       }
     ]
   ],
+  "77bbbf4ca1177e81": "Diesen Kommentar auf GitHub löschen? Das kann nicht rückgängig gemacht werden.",
+  "a6ca940483ea8cb2": "Der Kommentar konnte nicht gelöscht werden",
   "095a31bac63ac346": "Der Pull Request des Threads kann nicht aktualisiert werden",
   "8ea93270a64cab1d": "Projektinhalte durchsuchen…",
   "3a69e037cacc240b": ["Dateiinhalte in ", ["project"], " durchsuchen"],

@@ -13928,9 +13928,8 @@
   "ba3461d203c55cc3": "Carregando...",
   "eeae993d86e0ba3b": "Carregar diff",
   "c12888742e7bd0ce": "Houve push neste arquivo desde que você o marcou como visto.",
-  "d4ccbc96f4d05950": "Alterado",
-  "6594b013f63d2a3a": "Visto",
   "687f81dd084a5ab0": "Não foi possível carregar o restante deste diff.",
+  "6615693e70c77e21": "Ver arquivo",
   "cf44cf4e3479ea7a": "Todos os commits",
   "d27b1db7f856ec3a": "Este host não mantém um registro compartilhado de quais arquivos você leu, então estas marcações são mantidas por este ambiente. Elas acompanham você entre os apps conectados a ele, mas a interface web do próprio host não as mostra.",
   "25d20be14de81560": [
@@ -13975,44 +13974,6 @@
   "6d4506b6f3c8fade": "Reabrir com comentário",
   "aaa212f81aa6483f": "Publicando...",
   "c79b18d50cc65904": "Fechar com comentário",
-  "446f0c6ecafe2aef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Revisar ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "a solicitação de alteração",
-              "mr": "o merge request",
-              "other": "o pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " comentário pendente"
-        ],
-        "other": [
-          "Revisar ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "a solicitação de alteração",
-              "mr": "o merge request",
-              "other": "o pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " comentários pendentes"
-        ]
-      }
-    ]
-  ],
   "293f5b8cb9b64943": [
     "Revisar ",
     [
@@ -14191,6 +14152,7 @@
   "24ea0f1c7bd46287": "Merge automático (merge fast-forward)",
   "741d4bddef45ab29": "O host recusou. Um rebase para no primeiro commit que não se aplica sem conflitos; atualizar com um commit de merge ainda pode funcionar.",
   "3cd3193f5c545013": "Resumo",
+  "53b4f58f3361e990": "Comentários",
   "f0917488c89a8f51": "CI",
   "024ec064a9f0b185": "Guia",
   "74e3163daa24f352": "Linha do tempo",
@@ -14667,7 +14629,6 @@
   "0bfeccb3889fefd7": "Comentar",
   "c92c71007261fb79": "Revisão enviada",
   "1549a5d96bbb3b25": "Aprovar",
-  "f398801cdffd7c63": "Você aprovou",
   "7a05b13179a956f4": "Sem acesso de escrita, sua aprovação fica visível, mas não conta para as revisões obrigatórias.",
   "0521b5748d7f17ca": "Solicitar alterações",
   "3b15f9504d621ef8": "Não foi possível enviar a revisão",
@@ -14688,6 +14649,8 @@
   "44b65fb5f641b6fd": ["Não foi possível pedir revisão a ", ["logins"]],
   "c81c997e722aef52": ["Não foi possível retirar o pedido de revisão a ", ["logins"]],
   "52cc62b0f93983f8": "O host recusou. Verifique se você tem acesso de gravação neste repositório e se essas pessoas ainda têm acesso a ele.",
+  "90f080e6b199c90b": "Revisão solicitada",
+  "5b01f7c1f72f3686": ["Solicitar outra revisão de ", ["login"]],
   "012ee99f555bf037": "Solicitar uma revisão",
   "eeb5b2248e1ba3db": "Pedir revisão a alguém exige acesso de gravação neste repositório",
   "da4bc0f2539f6270": "Pesquisar pessoas com acesso",
@@ -15002,6 +14965,7 @@
   "bffbde386696893e": "Não foi possível salvar a descrição",
   "0ef3723cf80d8aa9": "Não foi possível salvar o comentário",
   "ee7d53813ea9aa39": "Abrir o comentário no host",
+  "cfee8f5e5fa679de": "Copiar link do comentário",
   "bc8ccbc339c3b31e": [
     [
       "count",
@@ -15013,6 +14977,7 @@
     ]
   ],
   "801cd3f59a6edbbd": "Corrigir",
+  "20c83b48a198fdc3": ["Pendentes (", ["count"], ")"],
   "0887eae742bd79c9": [
     [
       "count",
@@ -15050,6 +15015,7 @@
     ]
   ],
   "f7551c16659295e4": ["Comentários (", ["count"], ")"],
+  "524502dc5c16f66c": "Mostrar todos os comentários",
   "d2c79b84220983ed": "Filtrar comentários",
   "3ce1cc488235b668": [
     [
@@ -15100,6 +15066,7 @@
   "f939b7f9017d62b6": "Mostrar",
   "2e3383ea80b314bd": "Comentários de bots",
   "5d74e0f8203d214e": "Resolvidos ou dispensados",
+  "6336971156697bdd": "Não há conversas pendentes.",
   "98707f319f98bb28": "Nenhum comentário ainda.",
   "3c9a17a702c9f5e4": [
     "Mostrar só ",
@@ -15595,6 +15562,8 @@
       }
     ]
   ],
+  "77bbbf4ca1177e81": "Excluir este comentário do GitHub? Esta ação não pode ser desfeita.",
+  "a6ca940483ea8cb2": "Não foi possível excluir o comentário",
   "095a31bac63ac346": "Não foi possível atualizar o pull request da thread",
   "8ea93270a64cab1d": "Pesquisar no conteúdo do projeto…",
   "3a69e037cacc240b": ["Pesquisar no conteúdo dos arquivos de ", ["project"]],

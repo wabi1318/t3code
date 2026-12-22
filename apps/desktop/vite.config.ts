@@ -147,6 +147,9 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      define: {
+        __T3CODE_LOCAL_LAUNCHER__: JSON.stringify(process.env.T3CODE_LOCAL_LAUNCHER ?? ""),
+      },
       entry: ["src/boot.ts", "src/compileCache.ts", "src/serverCompileCache.ts"],
       clean: false,
       deps: {

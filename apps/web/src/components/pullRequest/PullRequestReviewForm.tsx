@@ -2,7 +2,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId, PullRequestRef, PullRequestReviewVerdict } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon, XCircleIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, type ReactNode, type RefObject } from "react";
 
 import { m } from "~/i18n/messages";
 
@@ -31,7 +31,7 @@ import {
 
 import { ApprovalNote } from "./pullRequestPresentation";
 
-const VERDICTS: ReadonlyArray<{
+export const VERDICTS: ReadonlyArray<{
   readonly value: PullRequestReviewVerdict;
   readonly label: string | Msg;
   readonly sent: () => string;
@@ -65,6 +65,8 @@ export function PullRequestReviewForm({
   completionScope,
   verdicts,
   approvalAdvisory,
+  requestedVerdict,
+  onVerdictChange,
   requestChangesSummaryRequired,
   textareaRef,
   pending,
@@ -81,6 +83,8 @@ export function PullRequestReviewForm({
   completionScope: PullRequestCompletionScope | null;
   verdicts: ReadonlyArray<PullRequestReviewVerdict>;
   approvalAdvisory: boolean;
+  requestedVerdict: PullRequestReviewVerdict;
+  onVerdictChange: (verdict: PullRequestReviewVerdict) => void;
   requestChangesSummaryRequired: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   pending: boolean;
@@ -90,7 +94,6 @@ export function PullRequestReviewForm({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const [requestedVerdict, setRequestedVerdict] = useState<PullRequestReviewVerdict>("comment");
   const comments = usePendingReviewComments(reference);
   const reviewKey = pullRequestReviewKey(reference);
   const body = usePullRequestReviewStore((store) => store.summaries[reviewKey] ?? "");
@@ -206,7 +209,7 @@ export function PullRequestReviewForm({
             value={selectedVerdict?.value ?? null}
             disabled={pending}
             onValueChange={(value) => {
-              if (value !== null) setRequestedVerdict(value);
+              if (value !== null) onVerdictChange(value);
             }}
           >
             <SelectTrigger size="xs" className="w-auto min-w-0" aria-label={gt`Review verdict`}>

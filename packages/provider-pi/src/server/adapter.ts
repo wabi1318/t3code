@@ -262,9 +262,9 @@ function isBoundedStructuredToolValue(value: unknown): boolean {
   return visit(value, 0);
 }
 
-function piToolOutput(result: unknown, toolName: string): unknown {
+function piToolOutput(result: unknown, toolName: string) {
   const rawContent = recordField(result, "content");
-  const content = Array.isArray(rawContent)
+  const content: ReadonlyArray<unknown> = Array.isArray(rawContent)
     ? rawContent
     : typeof rawContent === "string"
       ? [{ type: "text", text: rawContent }]
@@ -2614,6 +2614,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             }
             if (turn === null) return;
             if (recordString(message, "role") !== "assistant") return;
+            const usage = recordField(message, "usage");
+            // Some providers only report nonzero usage on the final assistant message.
+            if ((nonNegativeInteger(usage, "totalTokens") ?? 0) > 0) {
+              turn.lastMessageUsage = piMessageTokenUsage(usage);
+            }
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
             const reportedModelId = recordString(message, "model");

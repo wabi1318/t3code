@@ -298,6 +298,7 @@ export const PullRequestCapabilities = Schema.Struct({
   actions: ForwardCompatibleArray(PullRequestAction),
   mergeMethods: ForwardCompatibleArray(PullRequestMergeMethod),
   deleteBranch: Schema.optional(Schema.Boolean),
+  deleteComment: Schema.optional(Schema.Boolean),
   /**
    * Absent where it cannot at all, which is every host that has not said otherwise — so a
    * provider that says nothing offers nothing.
@@ -894,10 +895,15 @@ export const PullRequestUpdateInput = Schema.Struct({
 export type PullRequestUpdateInput = typeof PullRequestUpdateInput.Type;
 
 /** Comment kind selects the endpoint; GitHub uses separate mutations for conversation and line comments. */
-export const PullRequestCommentUpdateInput = Schema.Struct({
+export const PullRequestCommentDeleteInput = Schema.Struct({
   ...PullRequestRef.fields,
   commentId: TrimmedNonEmptyString,
   kind: Schema.Literals(["issue-comment", "review-comment"]),
+});
+export type PullRequestCommentDeleteInput = typeof PullRequestCommentDeleteInput.Type;
+
+export const PullRequestCommentUpdateInput = Schema.Struct({
+  ...PullRequestCommentDeleteInput.fields,
   body: CommentBody,
 });
 export type PullRequestCommentUpdateInput = typeof PullRequestCommentUpdateInput.Type;

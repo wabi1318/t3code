@@ -246,6 +246,7 @@ export function ReviewThreadCard({
   onAddToChat,
   onReply,
   onLoadMore,
+  renderCommentActions,
   canEditComment,
   onEditComment,
   onToggleResolved,
@@ -271,6 +272,7 @@ export function ReviewThreadCard({
   onAddToChat?: (thread: PullRequestReviewThread) => void;
   onReply: (body: string) => Promise<boolean>;
   onLoadMore: (cursor: string) => Promise<PullRequestThreadCommentsResult | null>;
+  renderCommentActions?: (comment: PullRequestThreadComment, onDeleted: () => void) => ReactNode;
   canEditComment: (comment: PullRequestThreadComment) => boolean;
   onEditComment: (commentId: string, body: string) => Promise<boolean>;
   onToggleResolved: () => void;
@@ -452,6 +454,18 @@ export function ReviewThreadCard({
                   <span>
                     <RelativeTime timestamp={comment.createdAt} />
                   </span>
+                  {editingId !== comment.id
+                    ? renderCommentActions?.(comment, () => {
+                        setLoadedPage((page) =>
+                          page?.threadId === thread.id
+                            ? {
+                                ...page,
+                                comments: page.comments.filter((item) => item.id !== comment.id),
+                              }
+                            : page,
+                        );
+                      })
+                    : null}
                   <PullRequestReactionBar
                     className="ml-auto justify-end"
                     reactions={comment.reactions ?? []}

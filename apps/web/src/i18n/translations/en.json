@@ -13699,9 +13699,8 @@
   "ba3461d203c55cc3": "Loading...",
   "eeae993d86e0ba3b": "Load diff",
   "c12888742e7bd0ce": "This file has been pushed to since you marked it viewed.",
-  "d4ccbc96f4d05950": "Changed",
-  "6594b013f63d2a3a": "Viewed",
   "687f81dd084a5ab0": "The rest of this diff could not be loaded.",
+  "6615693e70c77e21": "View file",
   "cf44cf4e3479ea7a": "All commits",
   "d27b1db7f856ec3a": "This host keeps no shared record of which files you have read, so these ticks are kept by this environment. They follow you between the apps connected to it, but the host's own web UI will not show them.",
   "25d20be14de81560": [
@@ -13746,44 +13745,6 @@
   "6d4506b6f3c8fade": "Reopen with comment",
   "aaa212f81aa6483f": "Posting...",
   "c79b18d50cc65904": "Close with comment",
-  "446f0c6ecafe2aef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Review ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "change request",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " comment pending"
-        ],
-        "other": [
-          "Review ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "change request",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " comments pending"
-        ]
-      }
-    ]
-  ],
   "293f5b8cb9b64943": [
     "Review ",
     [
@@ -13961,6 +13922,7 @@
   "24ea0f1c7bd46287": "Auto-merge (fast-forward merge)",
   "741d4bddef45ab29": "The host refused it. A rebase stops at the first commit that does not apply cleanly; updating with a merge commit may still work.",
   "3cd3193f5c545013": "Summary",
+  "53b4f58f3361e990": "Comments",
   "f0917488c89a8f51": "CI",
   "024ec064a9f0b185": "Guide",
   "74e3163daa24f352": "Timeline",
@@ -14436,7 +14398,6 @@
   "0bfeccb3889fefd7": "Comment",
   "c92c71007261fb79": "Review submitted",
   "1549a5d96bbb3b25": "Approve",
-  "f398801cdffd7c63": "You approved",
   "7a05b13179a956f4": "Without write access, your approval is visible but doesn't count toward required reviews.",
   "0521b5748d7f17ca": "Request changes",
   "3b15f9504d621ef8": "The review could not be submitted",
@@ -14457,6 +14418,8 @@
   "44b65fb5f641b6fd": ["Could not ask ", ["logins"], " for a review"],
   "c81c997e722aef52": ["Could not take back the review request to ", ["logins"]],
   "52cc62b0f93983f8": "The host refused it. Check that you have write access on this repository, and that they still have access to it.",
+  "90f080e6b199c90b": "Review requested",
+  "5b01f7c1f72f3686": ["Re-request review from ", ["login"]],
   "012ee99f555bf037": "Request a review",
   "eeb5b2248e1ba3db": "Asking someone to review needs write access on this repository",
   "da4bc0f2539f6270": "Search people with access",
@@ -14771,6 +14734,7 @@
   "bffbde386696893e": "Could not save the description",
   "0ef3723cf80d8aa9": "Could not save the comment",
   "ee7d53813ea9aa39": "Open comment on host",
+  "cfee8f5e5fa679de": "Copy comment link",
   "bc8ccbc339c3b31e": [
     [
       "count",
@@ -14782,6 +14746,7 @@
     ]
   ],
   "801cd3f59a6edbbd": "Fix",
+  "20c83b48a198fdc3": ["Unresolved (", ["count"], ")"],
   "0887eae742bd79c9": [
     [
       "count",
@@ -14819,6 +14784,7 @@
     ]
   ],
   "f7551c16659295e4": ["Comments (", ["count"], ")"],
+  "524502dc5c16f66c": "Show all comments",
   "d2c79b84220983ed": "Filter comments",
   "3ce1cc488235b668": [
     [
@@ -14869,6 +14835,7 @@
   "f939b7f9017d62b6": "Show",
   "2e3383ea80b314bd": "Bot comments",
   "5d74e0f8203d214e": "Resolved or dismissed",
+  "6336971156697bdd": "No unresolved conversations.",
   "98707f319f98bb28": "No comments yet.",
   "3c9a17a702c9f5e4": [
     "Show only ",
@@ -15366,6 +15333,8 @@
       }
     ]
   ],
+  "77bbbf4ca1177e81": "Delete this comment from GitHub? This cannot be undone.",
+  "a6ca940483ea8cb2": "Could not delete the comment",
   "095a31bac63ac346": "Unable to update the thread pull request",
   "8ea93270a64cab1d": "Search project contents…",
   "3a69e037cacc240b": ["Search file contents in ", ["project"]],

@@ -512,6 +512,15 @@ describe("thread action permissions", () => {
     ]);
   }
 
+  it("deletes without asking about or explicitly removing the worktree when requested", async () => {
+    seedWorktreeThread();
+    expect(
+      (await useThreadActions().deleteThread(target, { promptForWorktreeCleanup: false }))._tag,
+    ).toBe("Success");
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
+  });
+
   it("offers to delete the worktree that only its side chats and subagents share", async () => {
     const sideChatId = ThreadId.make("side-chat");
     const subagentId = ThreadId.make("subagent");

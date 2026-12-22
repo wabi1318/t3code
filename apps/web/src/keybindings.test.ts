@@ -117,7 +117,7 @@ it("resolves shifted project search and limits shifted panel navigation to panel
   }
 });
 
-it("resolves sidebar focus, project navigation, folder toggle, and show-more shortcuts outside terminals", () => {
+it("keeps project movement available from a terminal without taking the other sidebar shortcuts", () => {
   for (const [key, command] of [
     ["s", "sidebar.focus"],
     ["ArrowUp", "sidebar.previousProject"],
@@ -135,12 +135,12 @@ it("resolves sidebar focus, project navigation, folder toggle, and show-more sho
         platform: "MacIntel",
         context: { terminalFocus: true },
       }),
-      null,
+      key === "ArrowUp" || key === "ArrowDown" ? command : null,
     );
   }
 });
 
-it("deletes threads only with the shifted shortcut outside terminals and the right panel", () => {
+it("deletes threads with shifted Backspace outside terminals, including in the right panel", () => {
   const chord = event({ key: "Backspace", metaKey: true, shiftKey: true });
   for (const context of [{}, { terminalFocus: true }, { rightPanelFocus: true }]) {
     assert.equal(
@@ -148,7 +148,7 @@ it("deletes threads only with the shifted shortcut outside terminals and the rig
         platform: "MacIntel",
         context,
       }),
-      Object.keys(context).length === 0 ? "thread.delete" : null,
+      "terminalFocus" in context ? null : "thread.delete",
     );
   }
   assert.equal(
@@ -638,6 +638,29 @@ describe("resolveShortcutCommand", () => {
     assert.equal(resolve("KeyE", ">"), "composer.increaseEffort");
   });
 
+  it("keeps the right-panel bracket directions distinct when macOS reports the US shifted glyph for a JIS key", () => {
+    const keyboardLayoutMap = new Map([
+      ["BracketLeft", "@"],
+      ["BracketRight", "["],
+      ["Backslash", "]"],
+    ]);
+    for (const [key, code, command] of [
+      ["}", "BracketRight", "sideChat.previous"],
+      ["|", "Backslash", "sideChat.next"],
+      ["［", "BracketRight", "sideChat.previous"],
+      ["］", "Backslash", "sideChat.next"],
+    ] as const) {
+      assert.strictEqual(
+        resolveShortcutCommand(
+          event({ key, code, metaKey: true, shiftKey: true }),
+          DEFAULT_RESOLVED_KEYBINDINGS,
+          { platform: "MacIntel", keyboardLayoutMap, context: { rightPanelFocus: true } },
+        ),
+        command,
+      );
+    }
+  });
+
   it("matches punctuation shortcuts by physical key across keyboard layouts", () => {
     const keybindings = compile([
       { shortcut: modShortcut("'", { shiftKey: true }), command: "diff.toggle" },
@@ -749,7 +772,7 @@ describe("composer and pull request shortcuts", () => {
         platform: "Linux",
         context: { rightPanelFocus: true },
       }),
-      null,
+      "thread.delete",
     );
     assert.strictEqual(
       resolveShortcutCommand(

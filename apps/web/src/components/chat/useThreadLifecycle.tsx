@@ -96,6 +96,10 @@ import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
+// The workspace panel is a dialog in compact layouts, but it is not a blocking prompt.
+const DELETE_BLOCKING_LAYER =
+  ':is([role="dialog"], [role="alertdialog"], [data-slot="menu-popup"]):not([hidden], [hidden] *, [data-closed], [data-thread-workspace-panel])';
+
 function actionErrorMessage(error: unknown): string {
   return errorDisplayMessage(error, m) ?? chatActionErrorMessage(error, m);
 }
@@ -119,6 +123,7 @@ interface ThreadLifecycleInput {
   readonly threadDetailRef: ScopedThreadRef | null;
   readonly activeThreadKey: string | null;
   readonly activeThreadShell: EnvironmentThreadShell | null;
+  readonly onThreadDeleted?: (() => void) | undefined;
   /** The driver of the started thread's provider, which decides its goal controls. */
   readonly threadDriver: ProviderDriverKind | null;
   /** The usage-limit recovery banner shows this snooze and its Wake now. */
@@ -176,6 +181,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     threadDetailRef,
     activeThreadKey,
     activeThreadShell,
+    onThreadDeleted,
     threadDriver,
     activeLatestRun,
     limitRecoveryHoldsSnooze,
@@ -207,6 +213,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const router = useRouter();
+  const ownerDocument = view.document;
   const { settleThread, pinThread, confirmAndUnpinThread, deleteThread } = useThreadActions();
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -737,9 +744,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (!activeThreadShell || !activeThreadRef) return false;
       if (
         event.isComposing ||
-        eventDocument(event).querySelector(
-          '[role="dialog"], [role="alertdialog"], [data-slot="menu-popup"]',
-        )
+        document.querySelector(DELETE_BLOCKING_LAYER) ||
+        (ownerDocument !== document && ownerDocument.querySelector(DELETE_BLOCKING_LAYER))
       )
         return false;
       if (event.repeat || deletePendingRef.current) return;
@@ -748,6 +754,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       deletePendingRef.current = true;
       void (async () => {
         try {
+          // Pop-outs share the main window's confirmation host.
+          if (ownerDocument !== document) await window.desktopBridge?.revealWindow();
           const confirmed = await settlePromise(() =>
             api.dialogs.confirm(
               [
@@ -759,6 +767,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           );
           if (confirmed._tag === "Failure" || !confirmed.value) return;
           const result = await deleteThread(activeThreadRef);
+          if (result._tag === "Success") onThreadDeleted?.();
           toastThreadActionFailure(m(msg("Failed to delete thread")))(result);
         } catch (error) {
           toastManager.add(

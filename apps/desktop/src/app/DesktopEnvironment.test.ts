@@ -38,6 +38,21 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("loads the backend, UI and native resources from the same signed macOS update", () =>
+    Effect.gen(function* () {
+      const resources = "/local/build.abcd1234/Update.bundle/Contents/Resources";
+      const archive = resources + "/app.asar";
+      const environment = yield* makeEnvironment({
+        isPackaged: true,
+        dirname: archive + "/apps/desktop/dist-electron",
+      });
+      assert.equal(environment.resourcesPath, resources);
+      assert.equal(environment.appRoot, archive);
+      assert.equal(environment.backendEntryPath, archive + "/apps/server/dist/bin.mjs");
+      assert.equal(environment.clientAssetsDir, archive + "/apps/server/dist/client");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

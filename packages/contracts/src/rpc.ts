@@ -258,6 +258,7 @@ import {
   PullRequestActivity,
   PullRequestChangeBreakdown,
   PullRequestCommentInput,
+  PullRequestCommentDeleteInput,
   PullRequestCommentUpdateInput,
   PullRequestDetail,
   PullRequestPreview,
@@ -734,6 +735,7 @@ export const WS_METHODS = {
   pullRequestsUpdate: "pullRequests.update",
   pullRequestsComment: "pullRequests.comment",
   pullRequestsUpdateComment: "pullRequests.updateComment",
+  pullRequestsDeleteComment: "pullRequests.deleteComment",
   pullRequestsSubmitReview: "pullRequests.submitReview",
   pullRequestsReplyToThread: "pullRequests.replyToThread",
   pullRequestsSetThreadResolution: "pullRequests.setThreadResolution",
@@ -1494,6 +1496,12 @@ const WsPullRequestsCommentRpc = Rpc.make(WS_METHODS.pullRequestsComment, {
 
 const WsPullRequestsUpdateCommentRpc = Rpc.make(WS_METHODS.pullRequestsUpdateComment, {
   payload: PullRequestCommentUpdateInput,
+  success: Schema.Void,
+  error: PullRequestRpcError,
+});
+
+const WsPullRequestsDeleteCommentRpc = Rpc.make(WS_METHODS.pullRequestsDeleteComment, {
+  payload: PullRequestCommentDeleteInput,
   success: Schema.Void,
   error: PullRequestRpcError,
 });
@@ -2851,6 +2859,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsUpdateRpc,
   WsPullRequestsCommentRpc,
   WsPullRequestsUpdateCommentRpc,
+  WsPullRequestsDeleteCommentRpc,
   WsPullRequestsSubmitReviewRpc,
   WsPullRequestsReplyToThreadRpc,
   WsPullRequestsSetThreadResolutionRpc,

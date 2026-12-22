@@ -472,12 +472,16 @@ query PullRequestSubject($owner: String!, $name: String!, $number: Int!, $subjec
   node(id: $subjectId) {
     id
     ... on IssueComment {
+      viewerDidAuthor
+      viewerCanDelete
       pullRequest {
         id
       }
     }
     # Aliased apart: an issue comment's pull request is nullable, the other three are not.
     ... on PullRequestReviewComment {
+      viewerDidAuthor
+      viewerCanDelete
       reviewCommentPullRequest: pullRequest {
         id
       }

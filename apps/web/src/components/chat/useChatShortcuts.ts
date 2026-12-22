@@ -38,9 +38,10 @@ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "rightPanel.close",
   "rightPanel.toggleMaximized",
 ]);
-/** A side chat's own commands, run from anywhere in its pane: its find, copy, and queue. */
+/** The focused pane operates on its own thread, never the host thread. */
 const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "chat.find",
+  "thread.delete",
   "thread.copyReference",
   "thread.steerQueuedMessage",
   "thread.editQueuedMessage",
@@ -103,7 +104,7 @@ function sideChatOwnerFor(target: EventTarget | null): Element | null {
 interface ChatShortcutsInput {
   readonly enabled: boolean;
   /**
-   * A side chat inside another chat handles its pane's find and queue, composer chords, and
+   * A side chat inside another chat handles its own thread commands, composer chords, and
    * the popups it portals out via a capture listener on `window`, while keeping Escape find
    * dismissal on its pane and leaving non-composer window shortcuts to the outer chat.
    */

@@ -1,3 +1,4 @@
+import { isOwnComment, usePullRequestCommentDeletion } from "./usePullRequestCommentDeletion";
 import {
   EMPTY_PULL_REQUEST_DIFF_FOLDS,
   foldAllPullRequestDiffs,
@@ -39,6 +40,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   Columns2Icon,
+  EyeIcon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
   InfoIcon,
@@ -69,6 +71,7 @@ import { mFallback, msg, T, useGT, useMessages, Var, plural, part, select } from
 
 import { m } from "~/i18n/messages";
 
+import { useRightPanelStore, type PullRequestFileSource } from "~/rightPanelStore";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -120,6 +123,8 @@ import { useDiffWorkerPool, useDiffWorkerPoolReady } from "../DiffWorkerPoolProv
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
 import { DiffFileTree } from "../diffs/DiffFileTree";
 import { getDiffHeaderFileKey } from "../diffs/diffHeaderClick";
+import PullRequestFilePanel from "../files/PullRequestFilePanel";
+import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { FileExplorerPane } from "../files/FileExplorerPane";
 import { useCodeViewFileReveal } from "../diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "../diffs/useCodeViewScrollRestore";
@@ -335,20 +340,24 @@ function FileViewedToggle({
   if (viewedFiles === null || !viewedFiles.enabled) return stat;
   const viewed = viewedFiles.isViewed(path);
   const stale = viewedFiles.isStale(path);
+  const label = stale
+    ? gt({ context: "file changed since viewed" })`Changed`
+    : gt({ context: "file marked as viewed" })`Viewed`;
   return (
-    <span className="flex items-center gap-3">
+    <span className="flex items-center gap-1.5">
       {stat}
-      <label
-        data-viewed-toggle=""
-        className="flex h-8 w-18 shrink-0 cursor-pointer select-none items-center gap-1.5 text-2xs text-muted-foreground"
-        onClick={(event) => event.stopPropagation()}
+      <SharedTooltipTrigger
+        label={stale ? <T>This file has been pushed to since you marked it viewed.</T> : label}
+        render={
+          <label
+            data-viewed-toggle=""
+            className="relative flex size-8 shrink-0 cursor-pointer select-none items-center justify-center"
+            onClick={(event) => event.stopPropagation()}
+          />
+        }
       >
         <Checkbox
-          aria-label={
-            stale
-              ? gt({ context: "file changed since viewed" })`Changed`
-              : gt({ context: "file marked as viewed" })`Viewed`
-          }
+          aria-label={label}
           checked={viewed}
           onCheckedChange={(next, details) =>
             viewedFiles.setFileViewed(
@@ -359,23 +368,12 @@ function FileViewedToggle({
           }
         />
         {stale ? (
-          <SharedTooltipTrigger
-            render={<span className="text-warning-foreground" />}
-            label={
-              <>
-                <T>This file has been pushed to since you marked it viewed.</T>
-              </>
-            }
-            side="bottom"
-          >
-            <T context="file changed since viewed">Changed</T>
-          </SharedTooltipTrigger>
-        ) : (
-          <span className="@max-xs:hidden">
-            <T context="file marked as viewed">Viewed</T>
-          </span>
-        )}
-      </label>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning-foreground"
+          />
+        ) : null}
+      </SharedTooltipTrigger>
     </span>
   );
 }
@@ -459,6 +457,8 @@ function PullRequestCodeTab({
   scrollerRef,
   environmentId,
   threadRef = null,
+  onOpenFile,
+  onRequestChanges,
   reference,
   detail,
   selectedCommitOid,
@@ -478,6 +478,8 @@ function PullRequestCodeTab({
   scrollerRef: (node: HTMLDivElement | null) => void;
   environmentId: EnvironmentId;
   threadRef?: ScopedThreadRef | null;
+  onRequestChanges?: () => void;
+  onOpenFile?: ((source: PullRequestFileSource) => void) | undefined;
   reference: PullRequestRef;
   detail: PullRequestDetailView;
   selectedCommitOid: string | null;
@@ -545,6 +547,7 @@ function PullRequestCodeTab({
   // The panel keeps this mounted across pull requests, so an open composer would otherwise
   // survive the switch and attach its comment to whichever one is on screen when it is sent.
   const [stateScopeKey, setStateScopeKey] = useState(scopeKey);
+  const [preview, setPreview] = useState<PullRequestFileSource | null>(null);
   const [folds, setFoldsState] = useState(
     () => foldsByScopeKey.get(scopeKey) ?? EMPTY_PULL_REQUEST_DIFF_FOLDS,
   );
@@ -566,6 +569,7 @@ function PullRequestCodeTab({
   ) => setFolds((current) => withPullRequestDiffFold(current, isTestChangedFile(path), update));
   if (stateScopeKey !== scopeKey) {
     setStateScopeKey(scopeKey);
+    setPreview(null);
     setLastViewedFileKey(null);
     setDraft(null);
     setSelectedLines(null);
@@ -732,6 +736,32 @@ function PullRequestCodeTab({
     resolve: hostReview.resolve && detail.viewerPermissions.resolve,
   };
   const canCommentOnLines = review.inlineComment && commit === null;
+  const deleteButtonFor = usePullRequestCommentDeletion({
+    detail,
+    environmentId,
+    reference,
+    onRefresh,
+  });
+  const reviewPermitted = useAtomValue(
+    pullRequestEnvironment.submitReview.permissionAtom(environmentId),
+  );
+  const canRequestChanges =
+    reviewPermitted &&
+    detail.state === "open" &&
+    hostReview.verdicts.includes("request-changes") &&
+    detail.viewerPermissions.verdicts.includes("request-changes") &&
+    onRequestChanges !== undefined;
+
+  const requestChanges = canRequestChanges
+    ? (url: string) => {
+        const store = usePullRequestReviewStore.getState();
+        const summary = store.summaries[reviewKey] ?? "";
+        if (!summary.split("\n").includes(url)) {
+          store.setSummary(reviewKey, summary.trim() ? summary + "\n\n" + url : url);
+        }
+        onRequestChanges();
+      }
+    : undefined;
   const rangeComments = hostReview.rangeComment === true;
   // Agent context is local, so it does not require host comment permission.
   const canSelectLines =
@@ -878,7 +908,7 @@ function PullRequestCodeTab({
     return placed;
   })();
 
-  const imageRevision = commit ?? detail.headSha;
+  const revision = commit ?? detail.headSha;
   const rawFileUrl = sourceControlClients.find(detail.provider)?.rawFileUrl;
   const repositoryUrl = sourceControlClients.parseChangeRequestUrl(detail.url)?.link.repositoryUrl;
   // Hosts send no patch for an image, so its expanded row shows the file at this revision.
@@ -886,11 +916,38 @@ function PullRequestCodeTab({
     fileDiff.hunks.length === 0 &&
     fileDiff.type !== "deleted" &&
     isWorkspaceImagePreviewPath(path) &&
-    imageRevision !== undefined &&
+    revision !== undefined &&
     rawFileUrl !== undefined &&
     repositoryUrl !== undefined
-      ? rawFileUrl({ repositoryUrl, sha: imageRevision, path })
+      ? rawFileUrl({ repositoryUrl, sha: revision, path })
       : null;
+
+  const openFile = useStableCallback((file: FileDiffMetadata) => {
+    const oldPath = resolveFileDiffPreviousPath(file);
+    const newPath = resolveFileDiffPath(file);
+    const deleted = file.type === "deleted";
+    const path = deleted ? oldPath : newPath;
+    const url =
+      !deleted && detail.provider === "github" && repositoryUrl && revision
+        ? `${repositoryUrl}/blob/${encodeURIComponent(revision)}/${path.split("/").map(encodeURIComponent).join("/")}`
+        : null;
+    const imageUrl = imagePreviewUrl(file, path);
+    const source = {
+      environmentId,
+      url,
+      image: imageUrl ? { url: imageUrl, cwd: detail.workspaceRoot } : null,
+      input: {
+        ...reference,
+        ...(commit === null ? {} : { commit }),
+        changeType: file.type,
+        oldPath,
+        newPath,
+      },
+    };
+    if (onOpenFile) onOpenFile(source);
+    else if (threadRef) useRightPanelStore.getState().openPullRequestFile(threadRef, source);
+    else setPreview(source);
+  });
 
   const annotatedFiles = files.map((fileDiff) => {
     const fileKey = buildFileDiffRenderKey(fileDiff);
@@ -1271,11 +1328,29 @@ function PullRequestCodeTab({
         fileKey={item.id}
         path={path}
         stat={
-          <PullRequestDiffStat
-            additions={additions}
-            deletions={deletions}
-            className="font-mono text-2xs"
-          />
+          <span className="flex items-center gap-1.5">
+            <PullRequestDiffStat
+              additions={additions}
+              deletions={deletions}
+              className="font-mono text-2xs"
+            />
+            <SharedTooltipTrigger
+              label={gt`View file`}
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`View file`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openFile(item.fileDiff);
+                  }}
+                />
+              }
+            >
+              <EyeIcon aria-hidden className="size-4" />
+            </SharedTooltipTrigger>
+          </span>
         }
       />
     );
@@ -1386,6 +1461,20 @@ function PullRequestCodeTab({
           }),
         )
       }
+      renderCommentActions={(comment, onDeleted) => (
+        <>
+          {requestChanges && !thread.isResolved && comment.url && isOwnComment(detail, comment) ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => comment.url && requestChanges(comment.url)}
+            >
+              {gt`Request changes`}
+            </Button>
+          ) : null}
+          {deleteButtonFor({ ...comment, kind: "review-comment" }, onDeleted)}
+        </>
+      )}
       canEditComment={(comment) =>
         canEditPullRequestComment(detail, {
           author: comment.author,
@@ -2061,6 +2150,19 @@ function PullRequestCodeTab({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {toolbar}
+      {preview ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPreview(null);
+          }}
+        >
+          <DialogPopup className="h-[85dvh] max-w-6xl overflow-hidden">
+            <DialogTitle className="sr-only">{preview.input.newPath}</DialogTitle>
+            <PullRequestFilePanel source={preview} />
+          </DialogPopup>
+        </Dialog>
+      ) : null}
       {orphanFiles.size > 0 ? (
         <div className="shrink-0 border-b border-border/60">
           <Collapsible open={orphansOpen} onOpenChange={setOrphansOpen}>

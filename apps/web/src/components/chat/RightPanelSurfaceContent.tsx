@@ -42,6 +42,7 @@ import {
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
+const PullRequestFilePanel = lazy(() => import("../files/PullRequestFilePanel"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
@@ -315,6 +316,17 @@ export function RightPanelSurfaceContent(props: {
       );
     case "files":
     case "file": {
+      if (surface.kind === "file" && surface.pullRequestFile) {
+        return (
+          <Suspense fallback={null}>
+            <PullRequestFilePanel
+              key={surface.id}
+              source={surface.pullRequestFile}
+              threadRef={threadRef}
+            />
+          </Suspense>
+        );
+      }
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;

@@ -218,6 +218,11 @@ export default function SideThreadPane(props: {
       });
   };
 
+  const closeDeletedSurface = () => {
+    useRightPanelStore.getState().closeSurface(parentRef, surface.id);
+    useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });
+  };
+
   const deleteSideChat = async () => {
     if (!canOperate || shell === null || deleting) return;
     if (confirmThreadDelete) {
@@ -243,8 +248,7 @@ export default function SideThreadPane(props: {
     if (result._tag === "Success") {
       releaseComposerDraftUploads(threadRef);
       useComposerDraftStore.getState().clearDraftThread(threadRef);
-      useRightPanelStore.getState().closeSurface(parentRef, surface.id);
-      useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });
+      closeDeletedSurface();
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
@@ -345,6 +349,7 @@ export default function SideThreadPane(props: {
       data-side-chat-pane={threadId}
       data-side-thread-composer={sideThreadComposer(kind)}
       data-testid="side-thread-pane"
+      tabIndex={-1}
       className="flex h-full min-h-0 flex-col"
     >
       {isSideChat ? (
@@ -482,6 +487,7 @@ export default function SideThreadPane(props: {
               threadId={threadId}
               routeKind="server"
               embedded={props.parentPanel}
+              onThreadDeleted={closeDeletedSurface}
             />
           </ComposerHandleContext>
         </BackgroundThreadContext>

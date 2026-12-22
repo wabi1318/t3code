@@ -1298,6 +1298,10 @@ export const NodeIssueComment = Schema.Struct({
   __typename: Schema.Literal("IssueComment"),
   /** The Node ID of the IssueComment object */
   id: Shared.ID,
+  /** Did the viewer author this comment. */
+  viewerDidAuthor: Schema.Boolean,
+  /** Check if the current viewer can delete this object. */
+  viewerCanDelete: Schema.Boolean,
   /**
    * Returns the pull request associated with the comment, if this comment was made on a
    * pull request.
@@ -1311,6 +1315,10 @@ export const PullRequestReviewComment = Schema.Struct({
   __typename: Schema.Literal("PullRequestReviewComment"),
   /** The Node ID of the PullRequestReviewComment object */
   id: Shared.ID,
+  /** Did the viewer author this comment. */
+  viewerDidAuthor: Schema.Boolean,
+  /** Check if the current viewer can delete this object. */
+  viewerCanDelete: Schema.Boolean,
   /** The pull request associated with this review comment. */
   reviewCommentPullRequest: PullRequestNodeIdRepositoryPullRequestPullRequest
 })
@@ -1355,7 +1363,7 @@ export const PullRequestSubject = GraphQL.query("PullRequestSubject", {
     ],
     selections: [
       { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){id}}"] },
-      { name: "node", body: ["(id:$", "subjectId", "){__typename id...on IssueComment{pullRequest{id}}...on PullRequestReviewComment{reviewCommentPullRequest:pullRequest{id}}...on PullRequestReview{reviewPullRequest:pullRequest{id}}...on PullRequestReviewThread{threadPullRequest:pullRequest{id}}}"] }
+      { name: "node", body: ["(id:$", "subjectId", "){__typename id...on IssueComment{viewerDidAuthor viewerCanDelete pullRequest{id}}...on PullRequestReviewComment{viewerDidAuthor viewerCanDelete reviewCommentPullRequest:pullRequest{id}}...on PullRequestReview{reviewPullRequest:pullRequest{id}}...on PullRequestReviewThread{threadPullRequest:pullRequest{id}}}"] }
     ],
     fragments: []
   },

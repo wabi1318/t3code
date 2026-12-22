@@ -2252,6 +2252,22 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           ),
         ),
     }),
+    deleteComment: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pull-requests:delete-comment",
+      tag: WS_METHODS.pullRequestsDeleteComment,
+      execute: (input) => routedRequest(WS_METHODS.pullRequestsDeleteComment, input),
+      scheduler: commandScheduler,
+      concurrency: serialPerEnvironment,
+      onSuccess: ({ environmentId, input: { projectId, host, repository, number } }, registry) =>
+        Effect.sync(() =>
+          registry.refresh(
+            activity({
+              environmentId,
+              input: { projectId, ...(host === undefined ? {} : { host }), repository, number },
+            }),
+          ),
+        ),
+    }),
     submitReview: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pull-requests:submit-review",
       tag: WS_METHODS.pullRequestsSubmitReview,

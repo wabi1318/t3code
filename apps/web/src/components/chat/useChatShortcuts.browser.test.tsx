@@ -14,6 +14,7 @@ import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
 } from "@t3tools/shared/keybindings";
+import { isMacPlatform } from "../../lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isElementOfAnyWindow, OwnerWindowContext } from "~/lib/ownerWindow";
 import { isPreviewFocused } from "~/lib/previewFocus";
@@ -88,11 +89,13 @@ function Chat(props: {
   queued?: string[];
   contextReads?: string[];
   copied?: string[];
+  deletes?: string[];
 }) {
   useChatShortcuts({
     enabled: !props.disabled,
     keybindings: [
       ...stopBindings,
+      ...deleteKeybindings,
       ctrl("f", "chat.find"),
       ctrl("m", "modelPicker.toggle", true),
       ctrl("x", "thread.stop", true),
@@ -131,6 +134,7 @@ function Chat(props: {
       "chat.find": () => void props.finds?.push("main"),
       "thread.copyReference": () => void props.copied?.push("main"),
       "thread.stop": () => void props.stops?.push("main"),
+      "thread.delete": () => void props.deletes?.push("main"),
       "thread.steerQueuedMessage": () => void props.queued?.push("main steer"),
       "thread.editQueuedMessage": () => void props.queued?.push("main edit"),
     },
@@ -184,8 +188,13 @@ it("reads no context for a key bound only to commands it does not run", async ()
   expect(contextReads).toEqual([]);
 });
 
+const deleteKeybindings = compileResolvedKeybindingsConfig([
+  { key: "ctrl+shift+d", command: "thread.delete", when: "!terminalFocus" },
+]);
+
 const sideChatKeybindings: ResolvedKeybindingsConfig = [
   ...stopBindings,
+  ...deleteKeybindings,
   ctrl("m", "modelPicker.toggle", true),
   ctrl("x", "thread.stop", true),
   ctrl("c", "thread.copyReference", true),
@@ -206,6 +215,7 @@ function SideChat(props: {
   findCloses?: string[];
   queued?: string[];
   copied?: string[];
+  deletes?: string[];
 }) {
   const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(null);
   useChatShortcuts({
@@ -235,6 +245,7 @@ function SideChat(props: {
     commands: {
       "thread.stop": () => void props.stops.push("stop"),
       "thread.copyReference": () => void props.copied?.push("side"),
+      "thread.delete": () => void props.deletes?.push("side"),
       "chat.find": () => void props.finds?.push("side"),
       "thread.steerQueuedMessage": () => void props.queued?.push("side steer"),
       "thread.editQueuedMessage": () => void props.queued?.push("side edit"),
@@ -244,7 +255,7 @@ function SideChat(props: {
   return (
     <>
       <div data-preview-panel-mode="inline">
-        <div data-side-chat-pane>
+        <div data-workspace-area="panel" data-side-chat-pane>
           <input aria-label="Side chat find" />
           <div tabIndex={0} aria-label="Side chat timeline">
             Conversation
@@ -355,6 +366,27 @@ it("steers and edits the side chat's own queue from its pane, not the main chat'
   await userEvent.keyboard("{Control>}{Shift>}{Enter}{/Shift}{/Control}");
 
   expect(queued).toEqual(["side steer", "side edit", "side steer"]);
+});
+
+it("routes deletion to the side chat when focused and to the main thread in its workspace", async () => {
+  const deletes: string[] = [];
+  await using screen = await render(
+    <>
+      <Chat composerKeys={[]} deletes={deletes} />
+      <SideChat toggles={[]} stops={[]} deletes={deletes} />
+      <input aria-label="Find in file" data-workspace-area="panel" />
+    </>,
+    options,
+  );
+
+  await userEvent.click(screen.getByLabelText("Side chat composer"));
+  await userEvent.keyboard("{Control>}{Shift>}D{/Shift}{/Control}");
+  await userEvent.click(screen.getByLabelText("Find in file"));
+  await userEvent.keyboard("{Control>}{Shift>}D{/Shift}{/Control}");
+  await userEvent.click(screen.getByLabelText("Main composer"));
+  await userEvent.keyboard("{Control>}{Shift>}D{/Shift}{/Control}");
+
+  expect(deletes).toEqual(["side", "main", "main"]);
 });
 
 const ctrlAlt = (key: string, command: KeybindingCommand) => ({
@@ -559,6 +591,10 @@ it("consumes bare Escape when dismissing a live citation before stopping the run
   expect(stops).toEqual(["main"]);
 });
 
+const findMod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+const findNext = `{${findMod}>}g{/${findMod}}`;
+const findPrevious = `{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`;
+
 it("steps find matches with Mod+G and Mod+Shift+G from the find input", async () => {
   const steps: number[] = [];
   await using screen = await render(
@@ -581,8 +617,8 @@ it("steps find matches with Mod+G and Mod+Shift+G from the find input", async ()
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
 
-  await userEvent.keyboard("{Control>}g{/Control}");
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(findNext);
+  await userEvent.keyboard(findPrevious);
 
   expect(steps).toEqual([1, -1]);
 });
@@ -590,7 +626,9 @@ it("steps find matches with Mod+G and Mod+Shift+G from the find input", async ()
 function ChatWithFindBar(props: { branchOpens: string[]; steps: number[] }) {
   useChatShortcuts({
     enabled: true,
-    keybindings: [ctrl("g", "composer.branch", true)],
+    keybindings: compileResolvedKeybindingsConfig([
+      { key: "mod+shift+g", command: "composer.branch" },
+    ]),
     scriptKeybindings: [],
     getShortcutContext: () => shortcutContext,
     threadFindActive: true,
@@ -635,17 +673,17 @@ it("lets the find input take Mod+Shift+G before the branch picker binding", asyn
     options,
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(findPrevious);
   expect(steps).toEqual([-1]);
   expect(branchOpens).toEqual([]);
 
   await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
   steps.length = 0;
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(findPrevious);
   expect(branchOpens).toEqual(["open"]);
 
   await userEvent.click(screen.getByRole("textbox", { name: "Composer" }));
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(findPrevious);
   expect(steps).toEqual([]);
   expect(branchOpens).toEqual(["open", "open"]);
 });

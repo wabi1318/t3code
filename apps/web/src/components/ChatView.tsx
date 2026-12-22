@@ -510,6 +510,7 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
+      onThreadDeleted?: () => void;
       routeKind: "server";
       draftId?: never;
     }
@@ -520,6 +521,7 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
+      onThreadDeleted?: never;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -2947,6 +2949,7 @@ export default function ChatView(props: ChatViewProps) {
     threadDetailRef: routeThreadDetailRef,
     activeThreadKey,
     activeThreadShell,
+    onThreadDeleted: props.onThreadDeleted,
     threadDriver: lockedProvider,
     activeLatestRun,
     limitRecoveryHoldsSnooze,
@@ -3253,6 +3256,7 @@ export default function ChatView(props: ChatViewProps) {
       previewFocus: isPreviewFocused(ownerDocument),
       previewOpen: previewPanelOpen,
       rightPanelOpen,
+      rightPanelFocus: activeElement?.closest('[data-workspace-area="panel"]') != null,
       editableFocus: isEditableFocused(eventTarget),
       modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
       composerFocus:

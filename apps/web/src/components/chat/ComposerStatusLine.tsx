@@ -46,12 +46,9 @@ function useNowForMinutes(
   return reading.nowMs;
 }
 
-/** One muted line under the composer: model, harness, effort, context, cache, and turns. */
 export function ComposerStatusLine(props: {
   environmentId: EnvironmentId;
-  model: string | null;
   harness: string | null;
-  effort: string | null;
   contextWindow: ContextWindowSnapshot | null;
   promptCacheUsage: PromptCacheUsage | null;
   turns: number;
@@ -89,9 +86,7 @@ export function ComposerStatusLine(props: {
   const entries: ReadonlyArray<
     readonly [key: string, text: string | null, warning?: boolean | undefined]
   > = [
-    ["model", props.model],
     ["harness", props.harness],
-    ["effort", props.effort],
     ["context", context],
     ["cache", `cache hit ${cacheHit === null ? "n/a" : `${Math.round(cacheHit)}%`}`],
     // The next turn after expiry re-reads the whole conversation at full price.

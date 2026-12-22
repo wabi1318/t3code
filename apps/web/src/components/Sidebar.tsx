@@ -262,7 +262,12 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import {
+  blockConfirmationShortcut,
+  isInsideKeybindingCapture,
+  registerMenuAction,
+} from "../shortcuts/dispatcher";
+import { useRightPanelStore } from "../rightPanelStore";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
   joinableGroups,
@@ -1919,6 +1924,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const attemptDelete = async (
+    threadRef: ScopedThreadRef,
+    opts?: Parameters<typeof deleteThread>[1],
+  ) => {
+    const result = await deleteThread(threadRef, opts);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to delete thread`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    }
+  };
+  const deleteSettledThread = useStableCallback((threadRef: ScopedThreadRef) => {
+    void attemptDelete(threadRef, { promptForWorktreeCleanup: false });
+  });
   const attemptUnsnooze = (threadRef: ScopedThreadRef) => {
     void (async () => {
       const result = await unsnoozeThread(threadRef);
@@ -3595,18 +3619,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
-            const result = await deleteThread(threadRef);
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: gt`Failed to delete thread`,
-                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-                }),
-              );
-              return;
-            }
+            await attemptDelete(threadRef);
             return;
           }
           default:
@@ -3621,8 +3634,95 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const traversalCursorRef = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- captures sidebar shortcuts before the composer consumes native text-selection keys
+  const routeProject = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+  const routeProjectKey = routeProject
+    ? projectGroups.find((group) =>
+        group.memberProjectRefs.some(
+          (ref) =>
+            ref.environmentId === routeProject.environmentId &&
+            ref.projectId === routeProject.projectId,
+        ),
+      )?.projectKey
+    : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles keyboard and desktop preview commands before focused widgets consume them
   useEffect(() => {
+    const hasOpenModalLayer = (allowWorkspacePanel = false) =>
+      Array.from(
+        document.querySelectorAll(
+          ':is([role="dialog"], [role="alertdialog"], [data-slot="menu-popup"]):not([hidden], [hidden] *, [data-closed])',
+        ),
+      ).some(
+        (layer) =>
+          (!allowWorkspacePanel || !layer.hasAttribute("data-thread-workspace-panel")) &&
+          layer.checkVisibility({ visibilityProperty: true }),
+      );
+    const revealSidebarAndFocus = (selector?: string, defer = false) => {
+      setOpen(true);
+      if (isMobile) setOpenMobile(true);
+      const tryFocus = () => {
+        const root = threadListRef.current;
+        if (!root) return false;
+        const target = selector
+          ? root.querySelector<HTMLElement>(selector)
+          : (root.querySelector<HTMLElement>('[data-sidebar-row][aria-current="page"]') ??
+            root.querySelector<HTMLElement>("[data-sidebar-row]"));
+        if (!target || target.matches(":disabled")) return false;
+        target.scrollIntoView({ block: "nearest" });
+        target.focus({ preventScroll: true });
+        return document.activeElement === target;
+      };
+      if (defer || !tryFocus()) {
+        requestWorkspaceFocus({
+          area: "sidebar",
+          restore: false,
+          selector: selector ?? '[data-sidebar-row][aria-current="page"], [data-sidebar-row]',
+        });
+        window.requestAnimationFrame(() => {
+          tryFocus();
+        });
+      }
+    };
+    const moveProject = (direction: "previous" | "next") => {
+      if (isCommandPaletteOpen() || isModelPickerOpen() || hasOpenModalLayer(true)) return false;
+      // Unfiltered folders leave out empty projects, and moving to one would filter the list to it.
+      const projectKeys =
+        projectFolders !== null && projectScopeKeys.length === 0
+          ? projectFolders.map((folder) => folder.group.projectKey)
+          : [
+              ...scopeGroups.map((group) => group.projectKey),
+              ...(projectFolders ?? [])
+                .filter((folder) => folder.group.archived)
+                .map((folder) => folder.group.projectKey),
+            ];
+      const focusedRow = document.activeElement?.closest<HTMLElement>("[data-sidebar-row]");
+      const focusedProjectKey = projectFolders?.find((folder) => {
+        const id = sidebarFolderRowId(folder.group.projectKey);
+        return focusedRow?.dataset.sidebarRow === id || focusedRow?.dataset.sidebarParent === id;
+      })?.group.projectKey;
+      const current = [focusedProjectKey, projectScopeKeys[0], routeProjectKey].find(
+        (key) => key !== undefined && projectKeys.includes(key),
+      );
+      const target = resolveAdjacentThreadId({
+        threadIds: projectKeys,
+        currentThreadId: current ?? null,
+        direction,
+      });
+      if (target === null) return false;
+      const changeScope = !projectFolders?.some((folder) => folder.group.projectKey === target);
+      if (changeScope) setProjectScopeKeys([target]);
+      const activeWorkspacePanel =
+        document.activeElement?.closest("[data-thread-workspace-panel]") != null;
+      if (activeWorkspacePanel && routeThreadRef)
+        useRightPanelStore.getState().close(routeThreadRef);
+      if (isSearchingThreads) setThreadSearchQuery("");
+      revealSidebarAndFocus(
+        projectFolders === null
+          ? undefined
+          : `[data-sidebar-row="${CSS.escape(sidebarFolderRowId(target))}"]`,
+        changeScope || activeWorkspacePanel || isSearchingThreads,
+      );
+      return true;
+    };
     const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
       if (
         event.defaultPrevented ||
@@ -3656,38 +3756,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ) {
         return;
       }
-      const hasOpenModalLayer = () =>
-        Array.from(
-          document.querySelectorAll(
-            '[role="dialog"], [role="alertdialog"], [data-slot="menu-popup"]',
-          ),
-        ).some((layer) => layer.checkVisibility({ visibilityProperty: true }));
-      const revealSidebarAndFocus = (selector?: string) => {
-        setOpen(true);
-        if (isMobile) setOpenMobile(true);
-        const tryFocus = () => {
-          const root = threadListRef.current;
-          if (!root) return false;
-          const target =
-            (selector ? root.querySelector<HTMLElement>(selector) : null) ??
-            root.querySelector<HTMLElement>('[data-sidebar-row][aria-current="page"]') ??
-            root.querySelector<HTMLElement>("[data-sidebar-row]");
-          if (!target || target.matches(":disabled")) return false;
-          target.scrollIntoView({ block: "nearest" });
-          target.focus({ preventScroll: true });
-          return document.activeElement === target;
-        };
-        if (!tryFocus()) {
-          requestWorkspaceFocus({
-            area: "sidebar",
-            restore: false,
-            selector: selector ?? '[data-sidebar-row][aria-current="page"], [data-sidebar-row]',
-          });
-          window.requestAnimationFrame(() => {
-            tryFocus();
-          });
-        }
-      };
       const resolveTargetProjectFolder = () => {
         if (!projectFolders || projectFolders.length === 0) return null;
         const active = document.activeElement;
@@ -3741,23 +3809,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (capture && (command === "sidebar.previousProject" || command === "sidebar.nextProject")) {
-        if (hasOpenModalLayer() || !projectFolders || projectFolders.length === 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const currentFolder = resolveTargetProjectFolder();
-        const currentIndex = currentFolder ? projectFolders.indexOf(currentFolder) : -1;
-        const step = command === "sidebar.previousProject" ? -1 : 1;
-        const nextIndex =
-          currentIndex === -1
-            ? step === -1
-              ? projectFolders.length - 1
-              : 0
-            : (currentIndex + step + projectFolders.length) % projectFolders.length;
-        const targetFolder = projectFolders[nextIndex];
-        if (targetFolder) {
-          revealSidebarAndFocus(
-            `[data-sidebar-row="${CSS.escape(sidebarFolderRowId(targetFolder.group.projectKey))}"]`,
-          );
+        if (moveProject(command === "sidebar.previousProject" ? "previous" : "next")) {
+          event.preventDefault();
+          event.stopPropagation();
         }
         return;
       }
@@ -3834,18 +3888,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
     window.addEventListener("keydown", onCaptureKeyDown, true);
     window.addEventListener("keydown", onBubbleKeyDown);
+    const previousProject = registerMenuAction("sidebar.previousProject", () =>
+      moveProject("previous"),
+    );
+    const nextProject = registerMenuAction("sidebar.nextProject", () => moveProject("next"));
     return () => {
       window.removeEventListener("keydown", onCaptureKeyDown, true);
       window.removeEventListener("keydown", onBubbleKeyDown);
+      previousProject();
+      nextProject();
     };
   }, [
     draftIdByRowKey,
     expandProjectFolderShowAll,
     keybindings,
     isMobile,
+    isSearchingThreads,
     projectFolders,
+    projectScopeKeys,
+    routeProjectKey,
+    scopeGroups,
     setOpen,
     setOpenMobile,
+    setProjectScopeKeys,
     navigateToDraft,
     navigateToThread,
     orderedRowKeys,
@@ -4269,6 +4334,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
+                          onDeleteSettled={section === "settled" ? deleteSettledThread : undefined}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}

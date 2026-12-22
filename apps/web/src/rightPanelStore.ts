@@ -3,7 +3,13 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  type ScopedThreadRef,
+  type PullRequestDiffFileContentsInput,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -39,9 +45,22 @@ const RIGHT_PANEL_KINDS = [
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
-export type PullRequestDetailTab = "summary" | "checks" | "guide" | "timeline" | "code";
+export type PullRequestDetailTab =
+  | "summary"
+  | "comments"
+  | "checks"
+  | "guide"
+  | "timeline"
+  | "code";
 
 export type FileTabMode = "preview" | "kept";
+
+export interface PullRequestFileSource {
+  readonly environmentId: EnvironmentId;
+  readonly input: PullRequestDiffFileContentsInput;
+  readonly url: string | null;
+  readonly image: { readonly url: string; readonly cwd: string } | null;
+}
 
 export interface DeviceTabTarget {
   hostId: string;
@@ -70,13 +89,14 @@ export type RightPanelSurface =
       folderTrail?: string;
     }
   | {
-      id: `file:${string}` | `attachment:${string}`;
+      id: `file:${string}` | `attachment:${string}` | `pr-file:${string}`;
       kind: "file";
       relativePath: string;
       revealLine: number | null;
       revealRequestId: number;
       tabMode?: "preview";
       attachment?: ChatFileAttachment;
+      pullRequestFile?: PullRequestFileSource;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
     }
@@ -238,6 +258,7 @@ interface RightPanelStoreState {
     folderTrail: string,
     keepSource?: boolean,
   ) => void;
+  openPullRequestFile: (ref: ScopedThreadRef, source: PullRequestFileSource) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
@@ -1354,6 +1375,33 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return { ...current, isOpen: true, activeSurfaceId: target.id, surfaces };
           }),
         ),
+      openPullRequestFile: (ref, source) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const { input, environmentId } = source;
+            const path = input.changeType === "deleted" ? input.oldPath : input.newPath;
+            const scope = pullRequestSurfaceId({
+              environmentId,
+              projectId: input.projectId,
+              repository: input.repository,
+              number: input.number,
+              ...(input.host ? { host: input.host } : {}),
+            });
+            const surface: FileSurface = {
+              kind: "file",
+              id: `pr-file:${scope}:${input.commit ?? "head"}:${input.changeType}:${path}`,
+              relativePath: path,
+              revealLine: null,
+              revealRequestId: 0,
+              pullRequestFile: source,
+            };
+            const next = upsertSurface(current, surface);
+            return {
+              ...next,
+              surfaces: next.surfaces.map((item) => (item.id === surface.id ? surface : item)),
+            };
+          }),
+        ),
       openAttachment: (ref, attachment) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
@@ -1576,7 +1624,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           const surfaces = current.surfaces.filter(
             (surface) =>
               surface.kind !== "files" &&
-              (surface.kind !== "file" || surface.attachment !== undefined),
+              (surface.kind !== "file" ||
+                surface.attachment !== undefined ||
+                surface.pullRequestFile !== undefined),
           );
           if (surfaces.length === current.surfaces.length) return current;
           const activeStillExists = surfaces.some(

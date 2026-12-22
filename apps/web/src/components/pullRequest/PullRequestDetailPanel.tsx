@@ -56,7 +56,11 @@ import { msg, T, useGT, useMessages, Var, select, plural, part, type Msg } from 
 import { m } from "~/i18n/messages";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { type PullRequestDetailTab, useRightPanelStore } from "~/rightPanelStore";
+import {
+  type PullRequestDetailTab,
+  type PullRequestFileSource,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -116,7 +120,6 @@ import { PullRequestActionsMenu } from "./PullRequestActionsMenu";
 import {
   PullRequestApproveWorkflowsButton,
   PullRequestCheckoutMenu,
-  PullRequestApproveAction,
   PullRequestPrimaryAction,
   PullRequestResolveConflictsButton,
 } from "./PullRequestDetailActions";
@@ -131,8 +134,16 @@ import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
 import { openOnHostLabel } from "./pullRequestLinkContextMenu";
 import { PullRequestMarkdownContext } from "./PullRequestMarkdown";
 import { pullRequestMarkdownExtensions } from "./pullRequestMarkdown.logic";
-import { PullRequestComposer } from "./PullRequestComposer";
-import { PullRequestChecksTab, PullRequestSummaryTab } from "./PullRequestSummaryTab";
+import {
+  PullRequestComposer,
+  PullRequestReviewMenu,
+  type PullRequestComposerRequest,
+} from "./PullRequestComposer";
+import {
+  PullRequestChecksTab,
+  PullRequestCommentsTab,
+  PullRequestSummaryTab,
+} from "./PullRequestSummaryTab";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import {
   buildAddSelectionToAgentHandoff,
@@ -307,6 +318,7 @@ const UPDATE_BRANCH_REBASE_FAILURE_HINT = msg(
 
 const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string | Msg }> = [
   { value: "summary", label: msg({ context: "pull request tab" })`Summary` },
+  { value: "comments", label: msg({ context: "pull request tab" })`Comments` },
   { value: "checks", label: msg({ context: "pull request tab" })`CI` },
   { value: "guide", label: msg({ context: "pull request tab" })`Guide` },
   { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
@@ -407,6 +419,7 @@ export function PullRequestDetailPanel({
   onBack,
   onSelectPullRequest,
   onGuideShown,
+  onOpenFile,
   revealUrl,
   onRevealSettled,
   initialTab = "summary",
@@ -435,6 +448,7 @@ export function PullRequestDetailPanel({
   composerDraftTarget?: ScopedThreadRef | DraftId;
   onBack?: (() => void) | undefined;
   onGuideShown?: (() => void) | undefined;
+  onOpenFile?: ((source: PullRequestFileSource) => void) | undefined;
   /** A clicked link into this pull request, waiting to be shown. */
   revealUrl?: string | undefined;
   /** Reports the link it was given shown or missing, so a newer link stays pending. */
@@ -483,7 +497,8 @@ export function PullRequestDetailPanel({
   );
   useEnvironmentQuery(pullRequestEnvironment.changeBreakdown({ environmentId, input: reference }));
   const [threadPickerOpen, setThreadPickerOpen] = useState(false);
-  const [openReviewRequest, setOpenReviewRequest] = useState(0);
+  const reviewAnchor = useRef<HTMLButtonElement>(null);
+  const [openReviewRequest, setOpenReviewRequest] = useState<PullRequestComposerRequest>();
   const backgroundThread = use(BackgroundThreadContext);
   // The panel's own window: a thread pop-out's panel must not take the main window's keys.
   const view = useOwnerWindow();
@@ -628,6 +643,10 @@ export function PullRequestDetailPanel({
       node?.setAttribute("data-panel-focus-default", "");
       scrollerByTab.current.summary = node;
     },
+    comments: (node: HTMLElement | null) => {
+      node?.setAttribute("data-panel-focus-default", "");
+      scrollerByTab.current.comments = node;
+    },
     timeline: (node: HTMLElement | null) => {
       node?.setAttribute("data-panel-focus-default", "");
       scrollerByTab.current.timeline = node;
@@ -637,6 +656,13 @@ export function PullRequestDetailPanel({
       scrollerByTab.current.code = node;
     },
   }));
+  const [unresolvedScope, setUnresolvedScope] = useState<string | null>(null);
+  const showUnresolved = useStableCallback(() => {
+    setUnresolvedScope(tabScopeKey);
+    selectTab("comments");
+    scrollerByTab.current.comments?.scrollTo({ top: 0 });
+  });
+  const showAllComments = useStableCallback(() => setUnresolvedScope(null));
   const setChecksScroller = useStableCallback((node: HTMLDivElement | null) => {
     scrollerByTab.current.checks = node;
   });
@@ -1724,7 +1750,6 @@ export function PullRequestDetailPanel({
           outcomes: reviewOutcomes,
         })
       : null;
-  const approvalAdvisory = detail?.viewerPermissions.approvalAdvisory === true;
 
   const checkoutControl =
     context === "page" ? (
@@ -1862,24 +1887,13 @@ export function PullRequestDetailPanel({
                   }}
                 />
               ) : null}
-              {viewerReview !== null ? (
-                <PullRequestApproveAction
-                  key={pullRequestKey}
-                  environmentId={environmentId}
+              {canWriteSourceControl ? (
+                <PullRequestReviewMenu
+                  anchor={reviewAnchor}
                   reference={reference}
-                  pullRequestKey={pullRequestKey}
-                  headSha={shownHeadSha}
-                  viewerReview={viewerReview}
-                  reviewsReadAt={activityQuery.dataUpdatedAt}
-                  emphasized={
-                    !approvalAdvisory &&
-                    !stackOwnsMerge &&
-                    primaryAction !== "merge" &&
-                    primaryAction !== "enable-auto-merge"
-                  }
-                  approvalAdvisory={approvalAdvisory}
-                  onFinishReview={() => setOpenReviewRequest((count) => count + 1)}
-                  onApproved={refreshDetail}
+                  approved={viewerReview === "approved"}
+                  detail={detail}
+                  onOpen={setOpenReviewRequest}
                 />
               ) : null}
               {canWriteSourceControl && freshness?.methods.includes("merge") ? (
@@ -2437,6 +2451,7 @@ export function PullRequestDetailPanel({
             {mountedTabs.has("summary") ? (
               <div className={cn("absolute inset-0", tab !== "summary" && "invisible")}>
                 <PullRequestSummaryTab
+                  requestedReviewers={coreDetail?.reviewers}
                   scrollerRef={scrollerRefs.summary}
                   revealUrl={tab === "summary" ? revealUrl : undefined}
                   onRevealSettled={settleRevealStable}
@@ -2445,16 +2460,34 @@ export function PullRequestDetailPanel({
                   reference={reference}
                   detail={detail}
                   observedAt={observedAt}
-                  activityPending={activityPending}
                   checksStale={checksStale}
+                  pendingFinding={handoff}
+                  fixCheckLabel={handoffLabels.fixCheck}
+                  {...(canFixFindings ? { onFixFinding: startFixFindingStable } : {})}
+                  onShowUnresolved={showUnresolved}
+                  onRefresh={refreshDetail}
+                  onRefreshChecks={refreshFromHostStable}
+                />
+              </div>
+            ) : null}
+            {mountedTabs.has("comments") ? (
+              <div className={cn("absolute inset-0", tab !== "comments" && "invisible")}>
+                <PullRequestCommentsTab
+                  key={tabScopeKey}
+                  scrollerRef={scrollerRefs.comments}
+                  environmentId={environmentId}
+                  threadRef={threadRef}
+                  reference={reference}
+                  detail={detail}
+                  activityPending={activityPending}
                   activityError={activityError}
                   pendingFinding={handoff}
                   fixFindingLabel={handoffLabels.fixFinding}
-                  fixCheckLabel={handoffLabels.fixCheck}
                   {...(canFixFindings ? { onFixFinding: startFixFindingStable } : {})}
                   {...(attachTarget === null ? {} : { onAddToChat: addCommentToChatStable })}
+                  unresolvedOnly={unresolvedScope === tabScopeKey}
+                  onShowAll={showAllComments}
                   onRefresh={refreshDetail}
-                  onRefreshChecks={refreshFromHostStable}
                 />
               </div>
             ) : null}
@@ -2507,7 +2540,7 @@ export function PullRequestDetailPanel({
                     detail.capabilities.review.verdicts.some((verdict) =>
                       detail.viewerPermissions.verdicts.includes(verdict),
                     )
-                      ? () => setOpenReviewRequest((count) => count + 1)
+                      ? () => setOpenReviewRequest({ mode: "review" })
                       : null
                   }
                   onOpenFile={openFileInCode}
@@ -2565,6 +2598,10 @@ export function PullRequestDetailPanel({
                 >
                   <PullRequestCodeTab
                     scrollerRef={scrollerRefs.code}
+                    onOpenFile={onOpenFile}
+                    onRequestChanges={() =>
+                      setOpenReviewRequest({ mode: "review", verdict: "request-changes" })
+                    }
                     onAddToAgentSelection={addSelectionToAgent}
                     environmentId={environmentId}
                     threadRef={threadRef}
@@ -2590,27 +2627,26 @@ export function PullRequestDetailPanel({
         ) : null}
       </div>
 
-      {detail ? (
-        <div className="absolute right-4 bottom-3 z-20">
-          <PullRequestComposer
-            key={JSON.stringify([
-              environmentId,
-              reference.projectId,
-              reference.host,
-              reference.repository,
-              reference.number,
-            ])}
-            environmentId={environmentId}
-            reference={reference}
-            detail={detail}
-            shownHeadSha={shownHeadSha}
-            actionPending={actionPending}
-            onCommentAction={performCommentAction}
-            onCommented={refreshDetail}
-            onReviewSubmitted={refreshDetail}
-            openReviewRequest={openReviewRequest}
-          />
-        </div>
+      {detail && canWriteSourceControl ? (
+        <PullRequestComposer
+          anchor={reviewAnchor}
+          key={JSON.stringify([
+            environmentId,
+            reference.projectId,
+            reference.host,
+            reference.repository,
+            reference.number,
+          ])}
+          environmentId={environmentId}
+          reference={reference}
+          detail={detail}
+          shownHeadSha={shownHeadSha}
+          actionPending={actionPending}
+          onCommentAction={performCommentAction}
+          onCommented={refreshDetail}
+          onReviewSubmitted={refreshDetail}
+          openReviewRequest={openReviewRequest}
+        />
       ) : null}
     </div>
   );

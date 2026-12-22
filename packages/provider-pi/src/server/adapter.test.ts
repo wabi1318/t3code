@@ -2090,8 +2090,7 @@ describe("PiAdapterV2", () => {
     }),
   );
 
-  piTest(
-    "reports cached input as a share of input in live and completed token usage",
+  piEach([true, false], "uses final cached input even with streaming usage: %s", (streamsUsage) =>
     Effect.gen(function* () {
       const { fake, harness, thread } = yield* openPi({
         setup: (f) =>
@@ -2115,32 +2114,50 @@ describe("PiAdapterV2", () => {
       });
       yield* fake.emitAll(pi.promptAck(), pi.agentStart, pi.assistantStart, {
         type: "message_update",
-        usage: {
-          input: 6,
-          cacheRead: 40_101,
-          cacheWrite: 10_561,
-          output: 123,
-          totalTokens: 50_791,
-        },
+        usage: streamsUsage
+          ? {
+              input: 6,
+              cacheRead: 40_101,
+              cacheWrite: 10_561,
+              output: 123,
+              totalTokens: 50_791,
+            }
+          : { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, totalTokens: 0 },
         assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ok" },
       });
-      const live = yield* harness.awaitEventOf(
-        "provider_turn.updated",
-        (e) => e.providerTurn.tokenUsage !== undefined,
+      if (streamsUsage) {
+        const live = yield* harness.awaitEventOf(
+          "provider_turn.updated",
+          (e) => e.providerTurn.tokenUsage !== undefined,
+        );
+        assert.deepInclude(live.providerTurn.tokenUsage, {
+          inputTokens: 50_668,
+          cachedInputTokens: 40_101,
+        });
+      }
+      yield* fake.emitAll(
+        {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            usage: {
+              input: 568,
+              cacheRead: 50_100,
+              cacheWrite: 0,
+              output: 123,
+              totalTokens: 50_791,
+            },
+          },
+        },
+        pi.settled(),
       );
-      assert.deepInclude(live.providerTurn.tokenUsage, {
-        inputTokens: 50_668,
-        cachedInputTokens: 40_101,
-      });
-
-      yield* fake.emit(pi.settled());
       const completed = yield* harness.awaitEventOf(
         "provider_turn.updated",
         (e) => e.providerTurn.status === "completed",
       );
       assert.deepInclude(completed.providerTurn.tokenUsage, {
         inputTokens: 50_668,
-        cachedInputTokens: 40_101,
+        cachedInputTokens: 50_100,
       });
     }),
   );

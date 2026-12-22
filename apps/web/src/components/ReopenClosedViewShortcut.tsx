@@ -73,6 +73,8 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "sideChat.previous",
   "sideChat.next",
   "sidebar.toggle",
+  "sidebar.previousProject",
+  "sidebar.nextProject",
   "rightPanel.toggle",
   "rightPanel.new",
   "rightPanel.close",

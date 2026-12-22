@@ -622,6 +622,14 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<void, PullRequestProviderError>;
 
+  readonly deleteComment?: (
+    input: ProviderRepositoryRef & {
+      readonly number: number;
+      readonly commentId: string;
+      readonly kind: "issue-comment" | "review-comment";
+    },
+  ) => Effect.Effect<void, PullRequestProviderError>;
+
   readonly submitReview: (
     input: ProviderRepositoryRef & {
       readonly number: number;

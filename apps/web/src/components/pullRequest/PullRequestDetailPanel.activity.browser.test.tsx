@@ -222,6 +222,9 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   harness.activityAtoms.set(2, activityAtom2);
 
   await using screen = await render(renderPanel(1, false));
+  const comments = screen.getByText("Comments", { exact: true });
+  await expect.element(screen.getByText("Original comment body")).not.toBeInTheDocument();
+  await comments.click();
   await expect.element(screen.getByText("Original comment body")).toBeVisible();
   expect(harness.activityCalls).toContain(1);
 
@@ -230,6 +233,13 @@ it("keeps an open comment editor mounted with its unsaved draft when backgroundi
   await expect.element(editor).toBeVisible();
   const editorElement = editor.element();
   await userEvent.fill(editor, "Original comment body + unsaved draft");
+  await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
+
+  await screen.getByText("Summary", { exact: true }).click();
+  await expect
+    .element(screen.getByText("Summary", { exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await comments.click();
   await expect.element(editor).toHaveValue("Original comment body + unsaved draft");
 
   // Navigating to Settings/Usage marks the thread as backgrounded (loadActivity becomes false).

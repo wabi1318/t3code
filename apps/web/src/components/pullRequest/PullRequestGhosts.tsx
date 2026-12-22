@@ -48,6 +48,7 @@ const TITLE_WIDTHS = ["w-3/5", "w-2/5", "w-1/2", "w-2/3", "w-2/5", "w-3/5", "w-1
 const META_WIDTHS = ["w-2/5", "w-1/3", "w-2/5", "w-1/4", "w-1/3", "w-2/5", "w-1/3"];
 const DEFAULT_DETAIL_TABS = [
   { value: "summary", label: msg({ context: "pull request tab" })`Summary` },
+  { value: "comments", label: msg({ context: "pull request tab" })`Comments` },
   { value: "checks", label: msg({ context: "pull request tab" })`CI` },
   { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
   { value: "code", label: msg({ context: "pull request tab" })`Code` },
@@ -369,7 +370,7 @@ export function PullRequestDetailGhost({
         </div>
 
         <PullRequestDetailTabBar tabs={tabs} value={selectedTab} inert>
-          {checksPresentation ? (
+          {selectedTab === "comments" ? null : checksPresentation ? (
             <PullRequestChecksStatusLine
               className={checksPresentation.toneClassName}
               icon={<checksPresentation.Icon aria-hidden className="size-3.5" />}
@@ -384,83 +385,94 @@ export function PullRequestDetailGhost({
         </PullRequestDetailTabBar>
       </div>
 
-      <div
-        tabIndex={-1}
-        data-workspace-focus-default
-        className="min-h-0 flex-1 overflow-hidden outline-none"
-      >
-        <section className="px-4 pt-2.5 pb-1">
-          <div className="space-y-2">
-            <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <UsersIcon aria-hidden className="size-3.5" />
-                <T>Reviewers</T>
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-                <GhostBar className="h-3 w-10" />
-                <Button size="icon-xs" variant="ghost" disabled aria-label={gt`Reviewers loading`}>
-                  <UserPlusIcon aria-hidden className="size-3.5" />
-                </Button>
-              </span>
-            </div>
-            <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <TagIcon aria-hidden className="size-3.5" />
-                <T>Labels</T>
-              </span>
-              <span className="flex min-w-0 flex-wrap items-center gap-1 text-foreground">
-                {entry?.labels ? (
-                  entry.labels.length > 0 ? (
-                    entry.labels.map((label) => (
-                      <PullRequestLabelChip
-                        key={label.name}
-                        label={label}
-                        size="default"
-                        className="max-w-48"
-                      />
-                    ))
-                  ) : (
-                    <span className="text-muted-foreground">
-                      <T context="no labels">None</T>
-                    </span>
-                  )
-                ) : (
-                  <>
-                    <GhostBar className="h-4.5 w-24" />
-                    <GhostBar className="h-4.5 w-20" />
-                  </>
-                )}
-                <Button size="icon-xs" variant="ghost" disabled aria-label={gt`Labels loading`}>
-                  <TagIcon aria-hidden className="size-3.5" />
-                </Button>
-              </span>
-            </div>
-          </div>
-        </section>
-
-        <section>
-          <div className="sticky top-0 z-10 flex w-full items-center bg-background pr-4">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground">
-              <span>
-                <T>Description</T>
-              </span>
-              <ChevronRightIcon
-                aria-hidden
-                className="size-3.5 rotate-90 text-muted-foreground/60"
-              />
-            </div>
-          </div>
-          <div className="space-y-3 px-4 pb-4">
-            <GhostBar className="h-5 w-40" />
+      {selectedTab === "comments" ? (
+        <div className="min-h-0 flex-1 overflow-hidden px-4">
+          <PullRequestConversationGhost terminology={terminology} />
+        </div>
+      ) : (
+        <div
+          tabIndex={-1}
+          data-workspace-focus-default
+          className="min-h-0 flex-1 overflow-hidden outline-none"
+        >
+          <section className="px-4 pt-2.5 pb-1">
             <div className="space-y-2">
-              <GhostBar className="h-4 w-full" />
-              <GhostBar className="h-4 w-11/12" />
-              <GhostBar className="h-4 w-4/5" />
-              <GhostBar className="h-4 w-2/3" />
+              <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <UsersIcon aria-hidden className="size-3.5" />
+                  <T>Reviewers</T>
+                </span>
+                <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                  <GhostBar className="h-3 w-10" />
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    disabled
+                    aria-label={gt`Reviewers loading`}
+                  >
+                    <UserPlusIcon aria-hidden className="size-3.5" />
+                  </Button>
+                </span>
+              </div>
+              <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <TagIcon aria-hidden className="size-3.5" />
+                  <T>Labels</T>
+                </span>
+                <span className="flex min-w-0 flex-wrap items-center gap-1 text-foreground">
+                  {entry?.labels ? (
+                    entry.labels.length > 0 ? (
+                      entry.labels.map((label) => (
+                        <PullRequestLabelChip
+                          key={label.name}
+                          label={label}
+                          size="default"
+                          className="max-w-48"
+                        />
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">
+                        <T context="no labels">None</T>
+                      </span>
+                    )
+                  ) : (
+                    <>
+                      <GhostBar className="h-4.5 w-24" />
+                      <GhostBar className="h-4.5 w-20" />
+                    </>
+                  )}
+                  <Button size="icon-xs" variant="ghost" disabled aria-label={gt`Labels loading`}>
+                    <TagIcon aria-hidden className="size-3.5" />
+                  </Button>
+                </span>
+              </div>
             </div>
-          </div>
-        </section>
-      </div>
+          </section>
+
+          <section>
+            <div className="sticky top-0 z-10 flex w-full items-center bg-background pr-4">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground">
+                <span>
+                  <T>Description</T>
+                </span>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 rotate-90 text-muted-foreground/60"
+                />
+              </div>
+            </div>
+            <div className="space-y-3 px-4 pb-4">
+              <GhostBar className="h-5 w-40" />
+              <div className="space-y-2">
+                <GhostBar className="h-4 w-full" />
+                <GhostBar className="h-4 w-11/12" />
+                <GhostBar className="h-4 w-4/5" />
+                <GhostBar className="h-4 w-2/3" />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

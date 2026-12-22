@@ -163,7 +163,13 @@ const make = Effect.fn("desktop.environment.make")(function* (
     t3Home: config.t3Home,
   });
   const rootDir = path.resolve(input.dirname, "../../..");
-  const appRoot = input.isPackaged ? input.appPath : rootDir;
+  // A signed local update has its own archive; Electron still reports the launcher's path.
+  const localUpdate =
+    input.isPackaged &&
+    input.platform === "darwin" &&
+    path.basename(rootDir) === "app.asar" &&
+    rootDir !== input.appPath;
+  const appRoot = input.isPackaged && !localUpdate ? input.appPath : rootDir;
   const serverRoot =
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
@@ -183,7 +189,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",
   );
-  const resourcesPath = input.resourcesPath;
+  const resourcesPath = localUpdate ? path.dirname(appRoot) : input.resourcesPath;
 
   return DesktopEnvironment.of({
     path,
@@ -193,7 +199,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     isPackaged: input.isPackaged,
     isDevelopment,
     appVersion: input.appVersion,
-    appPath: input.appPath,
+    appPath: localUpdate ? appRoot : input.appPath,
     resourcesPath,
     homeDirectory,
     appDataDirectory,

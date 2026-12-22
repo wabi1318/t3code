@@ -13831,9 +13831,8 @@
   "ba3461d203c55cc3": "Läser in...",
   "eeae993d86e0ba3b": "Läs in diff",
   "c12888742e7bd0ce": "Den här filen har fått nya pushar sedan du markerade den som visad.",
-  "d4ccbc96f4d05950": "Ändrad",
-  "6594b013f63d2a3a": "Visad",
   "687f81dd084a5ab0": "Resten av den här diffen kunde inte läsas in.",
+  "6615693e70c77e21": "Visa fil",
   "cf44cf4e3479ea7a": "Alla commits",
   "d27b1db7f856ec3a": "Den här värden sparar ingen delad uppgift om vilka filer du har läst, så de här bockarna sparas av den här miljön. De följer med dig mellan apparna som är anslutna till den, men värdens eget webbgränssnitt visar dem inte.",
   "25d20be14de81560": [
@@ -13878,44 +13877,6 @@
   "6d4506b6f3c8fade": "Öppna igen med kommentar",
   "aaa212f81aa6483f": "Publicerar...",
   "c79b18d50cc65904": "Stäng med kommentar",
-  "446f0c6ecafe2aef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Granska ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "ändringsbegäran",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " kommentar väntar"
-        ],
-        "other": [
-          "Granska ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "ändringsbegäran",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " kommentarer väntar"
-        ]
-      }
-    ]
-  ],
   "293f5b8cb9b64943": [
     "Granska ",
     [
@@ -14091,6 +14052,7 @@
   "24ea0f1c7bd46287": "Automatisk merge (fast-forward)",
   "741d4bddef45ab29": "Värden nekade. En rebase stannar vid den första commit som inte kan tillämpas rent; att uppdatera med en merge-commit kan fortfarande fungera.",
   "3cd3193f5c545013": "Sammanfattning",
+  "53b4f58f3361e990": "Kommentarer",
   "f0917488c89a8f51": "CI",
   "024ec064a9f0b185": "Guide",
   "74e3163daa24f352": "Tidslinje",
@@ -14561,7 +14523,6 @@
   "0bfeccb3889fefd7": "Kommentar",
   "c92c71007261fb79": "Granskningen skickades",
   "1549a5d96bbb3b25": "Godkänn",
-  "f398801cdffd7c63": "Du godkände",
   "7a05b13179a956f4": "Utan skrivbehörighet syns ditt godkännande, men det räknas inte till de obligatoriska granskningarna.",
   "0521b5748d7f17ca": "Begär ändringar",
   "3b15f9504d621ef8": "Granskningen kunde inte skickas",
@@ -14582,6 +14543,8 @@
   "44b65fb5f641b6fd": ["Kunde inte be ", ["logins"], " om en granskning"],
   "c81c997e722aef52": ["Kunde inte ta tillbaka granskningsbegäran till ", ["logins"]],
   "52cc62b0f93983f8": "Värden nekade. Kontrollera att du har skrivåtkomst till det här repot och att de fortfarande har åtkomst till det.",
+  "90f080e6b199c90b": "Granskning begärd",
+  "5b01f7c1f72f3686": ["Begär en ny granskning av ", ["login"]],
   "012ee99f555bf037": "Begär en granskning",
   "eeb5b2248e1ba3db": "Att be någon granska kräver skrivåtkomst till det här repot",
   "da4bc0f2539f6270": "Sök personer med åtkomst",
@@ -14896,6 +14859,7 @@
   "bffbde386696893e": "Kunde inte spara beskrivningen",
   "0ef3723cf80d8aa9": "Kunde inte spara kommentaren",
   "ee7d53813ea9aa39": "Öppna kommentaren på värden",
+  "cfee8f5e5fa679de": "Kopiera länk till kommentaren",
   "bc8ccbc339c3b31e": [
     [
       "count",
@@ -14907,6 +14871,7 @@
     ]
   ],
   "801cd3f59a6edbbd": "Åtgärda",
+  "20c83b48a198fdc3": ["Olösta (", ["count"], ")"],
   "0887eae742bd79c9": [
     [
       "count",
@@ -14944,6 +14909,7 @@
     ]
   ],
   "f7551c16659295e4": ["Kommentarer (", ["count"], ")"],
+  "524502dc5c16f66c": "Visa alla kommentarer",
   "d2c79b84220983ed": "Filtrera kommentarer",
   "3ce1cc488235b668": [
     [
@@ -14994,6 +14960,7 @@
   "f939b7f9017d62b6": "Visa",
   "2e3383ea80b314bd": "Botkommentarer",
   "5d74e0f8203d214e": "Lösta eller avfärdade",
+  "6336971156697bdd": "Inga olösta diskussioner.",
   "98707f319f98bb28": "Inga kommentarer än.",
   "3c9a17a702c9f5e4": [
     "Visa bara ",
@@ -15491,6 +15458,8 @@
       }
     ]
   ],
+  "77bbbf4ca1177e81": "Ta bort den här kommentaren från GitHub? Detta kan inte ångras.",
+  "a6ca940483ea8cb2": "Det gick inte att ta bort kommentaren",
   "095a31bac63ac346": "Det gick inte att uppdatera trådens pull request",
   "8ea93270a64cab1d": "Sök i projektets innehåll…",
   "3a69e037cacc240b": ["Sök i filinnehåll i ", ["project"]],

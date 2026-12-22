@@ -16,7 +16,7 @@ import {
   selectionChanges,
   toggleSelection,
 } from "@t3tools/client-runtime/pull-request-selection";
-import { CheckIcon, UserPlusIcon } from "lucide-react";
+import { CheckIcon, RefreshCwIcon, UserPlusIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -27,6 +27,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { PullRequestCandidatePicker } from "./PullRequestCandidatePicker";
 import { PullRequestActorLabel } from "./pullRequestPresentation";
@@ -53,6 +55,91 @@ const TRUNCATED_LABELS: Record<
   "search-truncated": (_error, resolve) =>
     resolve(msg("More people match than the host returned. Keep typing to narrow it down.")),
 };
+
+function useSendReviewerRequest(environmentId: EnvironmentId, reference: PullRequestRef) {
+  const requestReviewers = useAtomCommand(pullRequestEnvironment.requestReviewers, {
+    reportFailure: false,
+  });
+
+  return async (
+    people: ReadonlyArray<Pick<PullRequestReviewerCandidate, "id" | "kind" | "login">>,
+    requested: boolean,
+  ) => {
+    const result = await requestReviewers({
+      environmentId,
+      input: {
+        ...reference,
+        reviewers: people.map(({ id, kind }) => ({ id, kind })),
+        requested,
+      },
+    });
+    if (result._tag === "Success") return true;
+    const logins = people.map((person) => person.login).join(", ");
+    toastManager.add({
+      type: "error",
+      title: requested
+        ? m(msg`Could not ask ${{ logins }} for a review`)
+        : m(msg`Could not take back the review request to ${{ logins }}`),
+      description: readableFailure(
+        squashAtomCommandFailure(result),
+        m(
+          msg(
+            "The host refused it. Check that you have write access on this repository, and that they still have access to it.",
+          ),
+        ),
+      ),
+    });
+    return false;
+  };
+}
+
+export function ReviewRequested() {
+  const gt = useGT();
+  return (
+    <span className="text-muted-foreground">{gt({
+      context: "reviewer status",
+    })`Review requested`}</span>
+  );
+}
+
+export function GitHubReRequestReviewButton({
+  environmentId,
+  reference,
+  login,
+}: {
+  environmentId: EnvironmentId;
+  reference: PullRequestRef;
+  login: string;
+}) {
+  const gt = useGT();
+  const send = useSendReviewerRequest(environmentId, reference);
+  const [status, setStatus] = useState<"ready" | "sending" | "sent">("ready");
+  if (status === "sent") return <ReviewRequested />;
+  const label = gt`Re-request review from ${{ login }}`;
+  const request = async () => {
+    if (status !== "ready") return;
+    setStatus("sending");
+    // GitHub uses the login as the reviewer id. The command refreshes outstanding requests.
+    const sent = await send([{ id: login, login, kind: "user" }], true);
+    setStatus(sent ? "sent" : "ready");
+  };
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={label}
+          disabled={status === "sending"}
+          onClick={() => void request()}
+        />
+      }
+    >
+      <RefreshCwIcon className="size-3.5" />
+    </SharedTooltipTrigger>
+  );
+}
 
 export function PullRequestReviewerPicker({
   environmentId,
@@ -87,9 +174,7 @@ export function PullRequestReviewerPicker({
         })
       : null,
   );
-  const requestReviewers = useAtomCommand(pullRequestEnvironment.requestReviewers, {
-    reportFailure: false,
-  });
+  const sendBatch = useSendReviewerRequest(environmentId, reference);
 
   const { candidates, searchPending, searchError, truncation } = reviewerCandidateView({
     ...searchInput,
@@ -98,35 +183,6 @@ export function PullRequestReviewerPicker({
 
   const send = async (people: ReadonlyArray<PullRequestReviewerCandidate>, requested: boolean) => {
     for (const batch of changeBatches(people)) await sendBatch(batch, requested);
-  };
-  const sendBatch = async (
-    people: ReadonlyArray<PullRequestReviewerCandidate>,
-    requested: boolean,
-  ) => {
-    const result = await requestReviewers({
-      environmentId,
-      input: {
-        ...reference,
-        reviewers: people.map(({ id, kind }) => ({ id, kind })),
-        requested,
-      },
-    });
-    if (result._tag === "Success") return;
-    const logins = people.map((person) => person.login).join(", ");
-    toastManager.add({
-      type: "error",
-      title: requested
-        ? m(msg`Could not ask ${{ logins }} for a review`)
-        : m(msg`Could not take back the review request to ${{ logins }}`),
-      description: readableFailure(
-        squashAtomCommandFailure(result),
-        m(
-          msg(
-            "The host refused it. Check that you have write access on this repository, and that they still have access to it.",
-          ),
-        ),
-      ),
-    });
   };
 
   const onOpenChange = (nextOpen: boolean) => {

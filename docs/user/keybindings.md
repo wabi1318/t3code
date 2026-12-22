@@ -89,7 +89,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
-- `thread.delete` (`mod+shift+d` or `mod+shift+backspace`): Deletes the current thread after confirmation.
+- `thread.delete` (`mod+shift+d` or `mod+shift+backspace`): Deletes the open thread after confirmation, including while working in its workspace panel. In a side chat or a thread's own window, it targets that thread instead of the main chat. Terminal shortcuts keep priority while the terminal has focus.
 - `mod+shift+[` / `mod+shift+]`: Switches threads (`thread.previous` / `thread.next`), or right-panel tabs (`sideChat.previous` / `sideChat.next`) while the right panel has focus.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 

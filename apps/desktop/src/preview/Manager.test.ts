@@ -621,6 +621,46 @@ describe("PreviewManager", () => {
       ),
   );
 
+  effectIt.effect("hands project navigation back to the host from a focused preview", () =>
+    withManager(
+      (manager) =>
+        Effect.gen(function* () {
+          const preview = makeFaviconWebContents();
+          const host = { isDestroyed: () => false, focus: vi.fn(), send: vi.fn() };
+          Object.assign(preview.webContents, { hostWebContents: host });
+          fromId.mockReturnValue(preview.webContents);
+          yield* manager.createTab("tab_project_navigation");
+          yield* manager.registerWebview("tab_project_navigation", 42);
+          yield* manager.setForwardedShortcuts([
+            {
+              command: "sidebar.previousProject",
+              shortcut: parseKeybindingShortcut("mod+alt+arrowup")!,
+            },
+          ]);
+          const preventDefault = vi.fn();
+          preview.listeners.get("before-input-event")!(
+            { preventDefault } as never,
+            {
+              type: "keyDown",
+              key: "ArrowUp",
+              code: "ArrowUp",
+              meta: true,
+              alt: true,
+              control: false,
+              shift: false,
+            } as never,
+          );
+          expect(preventDefault).toHaveBeenCalledOnce();
+          expect(host.focus).toHaveBeenCalledBefore(host.send);
+          expect(host.send).toHaveBeenCalledExactlyOnceWith(
+            "desktop:menu-action",
+            "sidebar.previousProject",
+          );
+        }),
+      "darwin",
+    ),
+  );
+
   effectIt.effect.each([
     ["darwin", true, false, true],
     ["linux", false, true, true],

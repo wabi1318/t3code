@@ -13967,9 +13967,8 @@
   "ba3461d203c55cc3": "Chargement...",
   "eeae993d86e0ba3b": "Charger le diff",
   "c12888742e7bd0ce": "Ce fichier a reçu un push depuis que vous l’avez marqué comme vu.",
-  "d4ccbc96f4d05950": "Modifié",
-  "6594b013f63d2a3a": "Vu",
   "687f81dd084a5ab0": "Impossible de charger le reste de ce diff.",
+  "6615693e70c77e21": "Voir le fichier",
   "cf44cf4e3479ea7a": "Tous les commits",
   "d27b1db7f856ec3a": "Cet hôte ne garde aucune trace partagée des fichiers que vous avez lus ; ces coches sont donc conservées par cet environnement. Elles vous suivent entre les apps qui y sont connectées, mais l’interface web de l’hôte ne les affichera pas.",
   "25d20be14de81560": [
@@ -14014,44 +14013,6 @@
   "6d4506b6f3c8fade": "Rouvrir avec un commentaire",
   "aaa212f81aa6483f": "Publication...",
   "c79b18d50cc65904": "Fermer avec un commentaire",
-  "446f0c6ecafe2aef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Revue de la ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "demande de modification",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " commentaire en attente"
-        ],
-        "other": [
-          "Revue de la ",
-          [
-            "term",
-            "select",
-            {
-              "cr": "demande de modification",
-              "mr": "merge request",
-              "other": "pull request"
-            }
-          ],
-          ", ",
-          ["count"],
-          " commentaires en attente"
-        ]
-      }
-    ]
-  ],
   "293f5b8cb9b64943": [
     "Revue de la ",
     [
@@ -14230,6 +14191,7 @@
   "24ea0f1c7bd46287": "Fusion automatique (fast-forward)",
   "741d4bddef45ab29": "L’hôte a refusé. Un rebase s’arrête au premier commit qui ne s’applique pas proprement ; une mise à jour avec un commit de merge peut encore fonctionner.",
   "3cd3193f5c545013": "Résumé",
+  "53b4f58f3361e990": "Commentaires",
   "f0917488c89a8f51": "CI",
   "024ec064a9f0b185": "Guide",
   "74e3163daa24f352": "Chronologie",
@@ -14699,7 +14661,6 @@
   "0bfeccb3889fefd7": "Commenter",
   "c92c71007261fb79": "Revue soumise",
   "1549a5d96bbb3b25": "Approuver",
-  "f398801cdffd7c63": "Vous avez approuvé",
   "7a05b13179a956f4": "Sans accès en écriture, votre approbation est visible mais ne compte pas pour les revues requises.",
   "0521b5748d7f17ca": "Demander des modifications",
   "3b15f9504d621ef8": "Impossible de soumettre la revue",
@@ -14720,6 +14681,8 @@
   "44b65fb5f641b6fd": ["Impossible de demander une revue à ", ["logins"]],
   "c81c997e722aef52": ["Impossible de retirer la demande de revue adressée à ", ["logins"]],
   "52cc62b0f93983f8": "L’hôte a refusé. Vérifiez que vous avez l’accès en écriture sur ce dépôt et que ces personnes y ont toujours accès.",
+  "90f080e6b199c90b": "Revue demandée",
+  "5b01f7c1f72f3686": ["Redemander une revue à ", ["login"]],
   "012ee99f555bf037": "Demander une revue",
   "eeb5b2248e1ba3db": "Demander une revue nécessite l’accès en écriture sur ce dépôt",
   "da4bc0f2539f6270": "Rechercher parmi les personnes ayant accès",
@@ -15034,6 +14997,7 @@
   "bffbde386696893e": "Impossible d’enregistrer la description",
   "0ef3723cf80d8aa9": "Impossible d’enregistrer le commentaire",
   "ee7d53813ea9aa39": "Ouvrir le commentaire sur l’hôte",
+  "cfee8f5e5fa679de": "Copier le lien du commentaire",
   "bc8ccbc339c3b31e": [
     [
       "count",
@@ -15045,6 +15009,7 @@
     ]
   ],
   "801cd3f59a6edbbd": "Corriger",
+  "20c83b48a198fdc3": ["Non résolues (", ["count"], ")"],
   "0887eae742bd79c9": [
     [
       "count",
@@ -15088,6 +15053,7 @@
     ]
   ],
   "f7551c16659295e4": ["Commentaires (", ["count"], ")"],
+  "524502dc5c16f66c": "Afficher tous les commentaires",
   "d2c79b84220983ed": "Filtrer les commentaires",
   "3ce1cc488235b668": [
     [
@@ -15138,6 +15104,7 @@
   "f939b7f9017d62b6": "Afficher",
   "2e3383ea80b314bd": "Commentaires de bots",
   "5d74e0f8203d214e": "Résolus ou ignorés",
+  "6336971156697bdd": "Aucune discussion en attente.",
   "98707f319f98bb28": "Pas encore de commentaire.",
   "3c9a17a702c9f5e4": [
     "Afficher uniquement les ",
@@ -15632,6 +15599,8 @@
       }
     ]
   ],
+  "77bbbf4ca1177e81": "Supprimer ce commentaire de GitHub ? Cette action est irréversible.",
+  "a6ca940483ea8cb2": "Impossible de supprimer le commentaire",
   "095a31bac63ac346": "Impossible de mettre à jour la pull request du fil",
   "8ea93270a64cab1d": "Rechercher dans le contenu du projet…",
   "3a69e037cacc240b": ["Rechercher dans le contenu des fichiers de ", ["project"]],

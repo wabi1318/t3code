@@ -247,3 +247,15 @@ mutation DeletePullRequestBranch($input: UpdateRefsInput!) {
     clientMutationId
   }
 }
+
+mutation DeleteIssueComment($commentId: ID!) {
+  deleteIssueComment(input: { id: $commentId }) {
+    clientMutationId
+  }
+}
+
+mutation DeleteReviewComment($commentId: ID!) {
+  deletePullRequestReviewComment(input: { id: $commentId }) {
+    clientMutationId
+  }
+}
