@@ -35,13 +35,10 @@ export function makeTurnUsageCheckpoints() {
         turn.tokenUsage &&
         previous?.tokenUsage &&
         now < deadline &&
+        // Blank both sides: Equal treats a missing key and an undefined one as different.
         Equal.equals(
-          {
-            ...turn,
-            tokenUsage: previous.tokenUsage,
-            turnTokenUsage: previous.turnTokenUsage,
-          },
-          previous,
+          { ...turn, tokenUsage: undefined, turnTokenUsage: undefined },
+          { ...previous, tokenUsage: undefined, turnTokenUsage: undefined },
         )
       ) {
         pending = event;
