@@ -1697,9 +1697,15 @@ const make = Effect.gen(function* () {
   });
 
   const providerSupportsCompaction = Effect.fnUntraced(function* (
-    thread: Pick<OrchestrationV2AppThread, "modelSelection" | "projectId" | "worktreePath">,
+    thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "projectId" | "worktreePath">,
   ) {
-    if (Option.isNone(providerRegistry)) return false;
+    if (Option.isNone(providerRegistry)) {
+      yield* Effect.logWarning("orchestration-v2.thread-management.provider-registry-missing", {
+        threadId: thread.id,
+        reason: "ProviderRegistry is unavailable; skipping /compact",
+      });
+      return false;
+    }
     const providers = yield* providerRegistry.value.getProviders;
     const provider = providers.find(
       (candidate) => candidate.instanceId === thread.modelSelection.instanceId,
@@ -1707,14 +1713,28 @@ const make = Effect.gen(function* () {
     if (provider === undefined || !provider.enabled || provider.availability === "unavailable") {
       return false;
     }
-    const projectWorkspaceRoot =
-      thread.worktreePath !== null || Option.isNone(projectStore)
-        ? undefined
-        : yield* projectStore.value.get(thread.projectId).pipe(
-            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
-            Effect.orElseSucceed(() => undefined),
-          );
-    const cwd = thread.worktreePath ?? projectWorkspaceRoot ?? null;
+    let cwd = thread.worktreePath;
+    if (cwd === null) {
+      if (Option.isNone(projectStore)) {
+        yield* Effect.logWarning("orchestration-v2.thread-management.project-store-missing", {
+          threadId: thread.id,
+          projectId: thread.projectId,
+          reason:
+            "ProjectStoreV2 is unavailable; cannot resolve the project workspace for /compact",
+        });
+        return false;
+      }
+      cwd = yield* projectStore.value.get(thread.projectId).pipe(
+        Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot ?? null),
+        Effect.catch((cause) =>
+          Effect.logWarning("orchestration-v2.thread-management.project-workspace-read-failed", {
+            threadId: thread.id,
+            projectId: thread.projectId,
+            cause,
+          }).pipe(Effect.as(null)),
+        ),
+      );
+    }
     const workspaceCommands =
       cwd === null
         ? undefined

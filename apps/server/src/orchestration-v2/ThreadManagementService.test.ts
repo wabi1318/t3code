@@ -42,6 +42,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import {
@@ -91,11 +92,17 @@ const makeLayer = (options?: {
   readonly worktreeRestore?: Layer.Layer<ThreadWorktreeRestore>;
   readonly agentScope?: Layer.Layer<never>;
   readonly runEffectWorker?: boolean;
-  readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly providers?: ReadonlyArray<ServerProvider> | null;
+  readonly projectStore?: boolean;
 }) => {
   const layerDb = SqlitePersistence.layerMemory;
   const layerSettings = ServerSettings.layerTest(options?.settings);
-  const layerProviders = ProviderRegistryMock.layer(options?.providers ?? [makeProviderSnapshot()]);
+  const layerProviders =
+    options?.providers === null
+      ? Layer.empty
+      : ProviderRegistryMock.layer(options?.providers ?? [makeProviderSnapshot()]);
+  const layerProjectStore =
+    options?.projectStore === false ? Layer.empty : ProjectStore.layer.pipe(Layer.provide(layerDb));
   const layerCore = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-management-test" },
     ProviderAdapterRegistry.layerFromAdapters(
@@ -111,12 +118,13 @@ const makeLayer = (options?: {
   const layerMgmt = Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
     Layer.provide(
       options?.worktreeRestore === undefined
-        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerProviders)
+        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerProviders, layerProjectStore)
         : Layer.mergeAll(
             layerCore,
             layerReceipts,
             layerSettings,
             layerProviders,
+            layerProjectStore,
             LegacyV1ThreadImporter.layer.pipe(Layer.provide(Layer.mergeAll(layerCore, layerDb))),
             options.worktreeRestore,
           ),
@@ -758,6 +766,90 @@ it.effect(
     const threadId = ThreadId.make("thread:thread-management:unsupported");
     const snoozedUntil = "9999-12-31T23:59:59.000Z";
     const layer = makeLayer({ providers: [makeProviderSnapshot({ slashCommands: [] })] });
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Save for later",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const result = yield* threads.snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact`),
+        messageId: MessageId.make(`${threadId}:compact-message`),
+        snoozedUntil,
+      });
+      expect(result.snoozed).toBe(true);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
+      expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
+      expect(projection.runs).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "snoozeAfterCompaction logs and snoozes directly when ProviderRegistry is unavailable",
+  () => {
+    const projectId = ProjectId.make("project:thread-management:no-provider-registry");
+    const threadId = ThreadId.make("thread:thread-management:no-provider-registry");
+    const snoozedUntil = "9999-12-31T23:59:59.000Z";
+    const layer = makeLayer({ providers: null });
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Save for later",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const result = yield* threads.snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact`),
+        messageId: MessageId.make(`${threadId}:compact-message`),
+        snoozedUntil,
+      });
+      expect(result.snoozed).toBe(true);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
+      expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
+      expect(projection.runs).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "snoozeAfterCompaction logs and snoozes directly without ProjectStore for a root thread",
+  () => {
+    const projectId = ProjectId.make("project:thread-management:no-project-store");
+    const threadId = ThreadId.make("thread:thread-management:no-project-store");
+    const snoozedUntil = "9999-12-31T23:59:59.000Z";
+    const layer = makeLayer({ projectStore: false });
 
     return Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
