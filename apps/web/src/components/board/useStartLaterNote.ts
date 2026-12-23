@@ -214,11 +214,14 @@ export function useStartLaterNote() {
         toastManager.add({
           type: "warning",
           title: m(msg("The message may not have been sent")),
-          description: m(
-            msg(
-              "Press Start again to retry safely. A note that was already sent will not be sent twice.",
-            ),
-          ),
+          description:
+            draftAfterStart === "edited"
+              ? m(msg("Check the thread before sending it again."))
+              : m(
+                  msg(
+                    "Press Start again to retry safely. A note that was already sent will not be sent twice.",
+                  ),
+                ),
         });
         return "uncertain";
       }
