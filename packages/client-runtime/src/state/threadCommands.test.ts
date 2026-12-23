@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AuthOrchestrationOperateScope,
+  type AuthSessionState,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -10,6 +12,7 @@ import {
   ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2SnoozeAfterCompactionInput,
   type OrchestrationV2ThreadFamily,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -31,9 +34,11 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
+  type PreparedConnection,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as RpcHttp from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   makeThreadTriageOutboxStore,
@@ -54,6 +59,16 @@ import type * as ThreadHistoryController from "./threadHistoryController.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("remote");
 const THREAD_ID = ThreadId.make("thread");
+const SESSION_STATE = {
+  authenticated: true,
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "t3_session",
+  },
+  scopes: ["orchestration:read", AuthOrchestrationOperateScope],
+} satisfies AuthSessionState;
 const NOW = DateTime.makeUnsafe("2026-09-12T10:00:00.000Z");
 const FUTURE = DateTime.makeUnsafe("2099-01-01T00:00:00.000Z");
 const SNAPSHOT: OrchestrationV2ShellSnapshot = {
@@ -115,6 +130,10 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     command: OrchestrationV2Command;
     reply: Deferred.Deferred<{ sequence: number }, Error>;
   }>();
+  const compactionRequests = yield* Queue.unbounded<{
+    input: OrchestrationV2SnoozeAfterCompactionInput;
+    reply: Deferred.Deferred<{ sequence: number; snoozed: boolean }, Error>;
+  }>();
   const reconciled = yield* Queue.unbounded<ThreadId>();
   const liveSession = Option.some({
     client: {
@@ -122,6 +141,14 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
         Effect.gen(function* () {
           const reply = yield* Deferred.make<{ sequence: number }, Error>();
           yield* Queue.offer(requests, { command, reply });
+          return yield* Deferred.await(reply);
+        }),
+      [ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction]: (
+        input: OrchestrationV2SnoozeAfterCompactionInput,
+      ) =>
+        Effect.gen(function* () {
+          const reply = yield* Deferred.make<{ sequence: number; snoozed: boolean }, Error>();
+          yield* Queue.offer(compactionRequests, { input, reply });
           return yield* Deferred.await(reply);
         }),
       [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { threadId: ThreadId }) =>
@@ -137,14 +164,25 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     desired: true,
     phase: "connected",
   });
+  const target = new BearerConnectionTarget({
+    environmentId: ENVIRONMENT_ID,
+    label: "Test",
+    connectionId: "test",
+  });
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-    target: new BearerConnectionTarget({
-      environmentId: ENVIRONMENT_ID,
-      label: "Test",
-      connectionId: "test",
-    }),
+    target,
     state: connection,
     session,
+    prepared: yield* SubscriptionRef.make(
+      Option.some<PreparedConnection>({
+        environmentId: ENVIRONMENT_ID,
+        label: target.label,
+        httpBaseUrl: "https://environment.example.test",
+        socketUrl: "wss://environment.example.test/ws",
+        httpAuthorization: { _tag: "Bearer", token: "test-token" },
+        target,
+      }),
+    ),
   } as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
   const storage = options?.storage ?? { value: null };
   const store = makeThreadTriageOutboxStore(
@@ -207,6 +245,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
             SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
           ),
           Layer.succeed(ThreadTriageOutboxStore, store),
+          RpcHttp.layerRemoteHttpClient(async () => Response.json(SESSION_STATE)),
           Layer.succeed(
             EnvironmentThreads.EnvironmentThreads,
             EnvironmentThreads.EnvironmentThreads.of({
@@ -241,6 +280,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     reconnect,
     store,
     requests,
+    compactionRequests,
     reconciled,
     connection,
     connectionFollowed,
@@ -369,6 +409,46 @@ describe("interrupt turn", () => {
       const { threadScope, result } = yield* stopWithBlockedLookup();
       expect((yield* Fiber.join(result))._tag).toBe("Success");
       yield* Scope.close(threadScope, Exit.void);
+    }),
+  );
+
+  it.effect("sends Stop while snoozeAfterCompaction waits for its reply", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const compaction = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.snoozeAfterCompaction.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: {
+              projectId: ProjectId.make("project"),
+              threadId: THREAD_ID,
+              commandId: CommandId.make("compact"),
+              messageId: MessageId.make("compact-message"),
+              snoozedUntil: "2099-01-01T00:00:00.000Z",
+            },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const pending = yield* Queue.take(h.compactionRequests);
+      expect(pending.input.threadId).toBe(THREAD_ID);
+
+      const stop = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.interruptTurn.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, runId: RunId.make("running-run") },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const interrupt = yield* Queue.take(h.requests);
+      expect(interrupt.command).toMatchObject({ type: "run.interrupt", threadId: THREAD_ID });
+      yield* Deferred.succeed(interrupt.reply, { sequence: 1 });
+      expect((yield* Fiber.join(stop))._tag).toBe("Success");
+
+      yield* Deferred.succeed(pending.reply, { sequence: 2, snoozed: true });
+      expect((yield* Fiber.join(compaction))._tag).toBe("Success");
     }),
   );
 });

@@ -271,13 +271,11 @@ export function createThreadEnvironmentAtoms<R, E>(
     settle: threadCommand("settle", settleThread),
     unsettle: threadCommand("unsettle", unsettleThread),
     snooze: threadCommand("snooze", snoozeThread),
-    snoozeAfterCompaction: inThreadOrder(
-      createEnvironmentRpcCommand(runtime, {
-        label: "environment-data:commands:thread:snooze-after-compaction",
-        tag: ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
-      }),
-      (input) => input.threadId,
-    ),
+    // Compaction waits for the run to end; Stop, approvals and sends must not queue behind it.
+    snoozeAfterCompaction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:snooze-after-compaction",
+      tag: ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
+    }),
     unsnooze: threadCommand("unsnooze", unsnoozeThread),
     pin: threadCommand("pin", pinThread),
     unpin: threadCommand("unpin", unpinThread),
