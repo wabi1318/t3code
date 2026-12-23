@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { selectLatestSubagentsByChildThread } from "@t3tools/client-runtime/state/thread-relationships";
@@ -37,7 +38,7 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
-import { useEnvironmentProviders } from "../../state/environments";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellStatus } from "../../state/shell";
@@ -182,7 +183,7 @@ export default function SideThreadPane(props: {
     unlistedDetail.error,
   );
   const projection = useQuietThreadProjection(threadRef)?.projection;
-  const providers = useEnvironmentProviders().get(parentRef.environmentId);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(parentRef.environmentId));
   const thread = shell ?? projection?.thread ?? null;
   // `EnvironmentThreadShell` omits `creationSource`; read the underlying wire shell or projection thread.
   const threadMeta = shell?.source ?? projection?.thread ?? null;
@@ -218,6 +219,11 @@ export default function SideThreadPane(props: {
       });
   };
 
+  const closeDeletedSurface = () => {
+    useRightPanelStore.getState().closeSurface(parentRef, surface.id);
+    useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });
+  };
+
   const deleteSideChat = async () => {
     if (!canOperate || shell === null || deleting) return;
     if (confirmThreadDelete) {
@@ -243,14 +249,13 @@ export default function SideThreadPane(props: {
     if (result._tag === "Success") {
       releaseComposerDraftUploads(threadRef);
       useComposerDraftStore.getState().clearDraftThread(threadRef);
-      useRightPanelStore.getState().closeSurface(parentRef, surface.id);
-      useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });
+      closeDeletedSurface();
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
         title: gt`Could not delete the side chat`,
-        ...(error instanceof Error ? { description: error.message } : {}),
+        description: thrownErrorMessage(error, m),
       });
     }
   };
@@ -345,6 +350,7 @@ export default function SideThreadPane(props: {
       data-side-chat-pane={threadId}
       data-side-thread-composer={sideThreadComposer(kind)}
       data-testid="side-thread-pane"
+      tabIndex={-1}
       className="flex h-full min-h-0 flex-col"
     >
       {isSideChat ? (
@@ -482,6 +488,7 @@ export default function SideThreadPane(props: {
               threadId={threadId}
               routeKind="server"
               embedded={props.parentPanel}
+              onThreadDeleted={closeDeletedSurface}
             />
           </ComposerHandleContext>
         </BackgroundThreadContext>

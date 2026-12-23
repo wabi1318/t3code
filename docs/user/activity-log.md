@@ -39,10 +39,7 @@ Turn on **Settings → Chat → Screen reader window title** to prefix the windo
 
 ## Inspect a thread over time
 
-On web and desktop, choose **Open a surface → Timeline**. **Task tree** shows the latest plan and recent work in the thread. Open **Trajectory** to inspect individual records. Records appear newest first. Click a row to expand its
-input, output, images, and timestamps. Click the same row again to collapse it. Token counts belong to the provider step
-when the provider reports them.
+On web and desktop, choose **Open a surface → Timeline**. **Task tree** shows the latest plan and recent work in the thread. **Metrics** shows requests, tool calls, tokens, and timing
+for each turn, and **Ctx** shows what is in the agent's context.
 
-Search includes folded calls in the loaded records.
-New records appear automatically. Scroll toward the bottom to load older records, or choose
-**Load older records** to request another page. **Load grouped work** opens bundled tool calls.
+To include earlier turns in **Metrics**, choose **Load older records**. **Load grouped work** adds bundled tool calls.

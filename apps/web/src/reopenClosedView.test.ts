@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  ProjectId,
   type PreviewSessionSnapshot,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -12,6 +13,7 @@ import { __setClientSettingsForTests } from "./hooks/useSettings";
 import { readThreadPreviewState, resetPreviewStateForTests } from "./previewStateStore";
 import { planNextReopen, type ReopenOwnerState, reopenClosedView } from "./reopenClosedView";
 import {
+  type PullRequestFileSource,
   selectThreadRightPanelState,
   type ThreadRightPanelState,
   useRightPanelStore,
@@ -68,6 +70,38 @@ describe("reopenClosedView", () => {
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).surfaces,
     ).toEqual([{ id: "work-timeline", kind: "work-timeline" }]);
+  });
+
+  it("reopens a pull request file at its revision, not the workspace file", async () => {
+    const panels = useRightPanelStore.getState();
+    const source: PullRequestFileSource = {
+      environmentId: threadRef.environmentId,
+      url: null,
+      image: null,
+      input: {
+        projectId: ProjectId.make("project"),
+        repository: "owner/repo",
+        number: 7,
+        changeType: "change",
+        oldPath: "src/app.ts",
+        newPath: "src/app.ts",
+      },
+    };
+    panels.openPullRequestFile(threadRef, source);
+    const opened = selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      threadRef,
+    ).surfaces;
+    panels.closeSurface(threadRef, opened[0]!.id);
+    expect(
+      await reopenClosedView(useClosedViewStore.getState().entries[0]!, {
+        openPreview: vi.fn(),
+        workspaceAvailable: false,
+      }),
+    ).toBe(true);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).surfaces,
+    ).toEqual(opened);
   });
 
   it.each([{ relativePath: "src/app.ts", line: 18, folderTrail: undefined }])(

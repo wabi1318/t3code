@@ -80,7 +80,8 @@ const runInstaller = async (
   await NodeFSP.writeFile(installer, source);
   const result = NodeChildProcess.spawnSync("bash", [installer], {
     cwd: root,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    // A real HOME could hold a signing identity, which would publish into the user's local builds.
+    env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH ?? ""}` },
     encoding: "utf8",
   });
   return { applications, destination, trashed, events, result };

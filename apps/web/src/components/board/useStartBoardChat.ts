@@ -5,9 +5,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { newMessageId } from "~/lib/utils";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -17,14 +16,6 @@ import {
   reportBoardCommandFailure,
   useCreateBoardThread,
 } from "./useCreateBoardThread";
-
-function toastStartFailure(description?: string) {
-  toastManager.add({
-    type: "error",
-    title: m(msg("Could not start a board chat")),
-    ...(description === undefined ? {} : { description }),
-  });
-}
 
 /** Where a board chat went: a thread of its own, or not, since it needs a worktree first. */
 export type BoardChatStart =
@@ -43,6 +34,15 @@ export type BoardChatStart =
  * there is something to put in it.
  */
 export function useStartBoardChat() {
+  const m = useMessages();
+  function toastStartFailure(description?: string) {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not start a board chat")),
+      ...(description === undefined ? {} : { description }),
+    });
+  }
+
   const createBoardThread = useCreateBoardThread();
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,

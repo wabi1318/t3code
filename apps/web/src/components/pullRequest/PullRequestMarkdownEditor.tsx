@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import {
   AuthSourceControlWriteScope,
   type EnvironmentId,
@@ -28,6 +28,8 @@ export function PullRequestMarkdownEditor({
   saving,
   allowEmpty = false,
   className,
+  textareaRef,
+  mode = "edit",
   onSave,
   onCancel,
   onDraftChange,
@@ -42,6 +44,8 @@ export function PullRequestMarkdownEditor({
   readonly saving: boolean;
   readonly allowEmpty?: boolean;
   readonly className?: string | undefined;
+  readonly textareaRef?: Ref<HTMLTextAreaElement>;
+  readonly mode?: "edit" | "reply";
   readonly onSave: (next: string) => void;
   readonly onCancel: () => void;
   readonly onDraftChange?: (next: string) => void;
@@ -119,6 +123,7 @@ export function PullRequestMarkdownEditor({
         </div>
       ) : (
         <PullRequestMarkdownTextarea
+          ref={textareaRef}
           autoFocus
           disabled={saving}
           completionScope={completionScope}
@@ -139,18 +144,24 @@ export function PullRequestMarkdownEditor({
         <Button
           size="xs"
           variant="outline"
-          disabled={!canWriteSourceControl || saving || (empty && !allowEmpty)}
+          disabled={saveDisabled}
           onClick={() => {
-            if (
-              !readEnvironmentScope(environmentId, AuthSourceControlWriteScope) ||
-              saving ||
-              (empty && !allowEmpty)
-            )
+            if (!readEnvironmentScope(environmentId, AuthSourceControlWriteScope) || saveDisabled)
               return;
             onSave(draft);
           }}
         >
-          {saving ? gt`Saving...` : gt`Save`}
+          {mode === "reply" ? (
+            saving ? (
+              gt`Posting...`
+            ) : (
+              <T context="verb, button">Reply</T>
+            )
+          ) : saving ? (
+            gt`Saving...`
+          ) : (
+            gt`Save`
+          )}
         </Button>
       </div>
     </div>

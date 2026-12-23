@@ -7,7 +7,6 @@ import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { PullRequestMetaLine } from "./pullRequestPresentation";
 
 export function PullRequestPrivateMark({ className }: { className?: string }) {
   const gt = useGT();
@@ -35,8 +34,6 @@ export function PullRequestPrivateBadge() {
 export function PullRequestDetailHeaderBody({
   title,
   author,
-  updated,
-  checkout,
   base,
   head,
   files,
@@ -44,8 +41,6 @@ export function PullRequestDetailHeaderBody({
 }: {
   title: ReactNode;
   author: ReactNode;
-  updated: ReactNode;
-  checkout?: ReactNode;
   base: ReactNode;
   head: ReactNode;
   files: ReactNode;
@@ -55,12 +50,8 @@ export function PullRequestDetailHeaderBody({
   return (
     <div className="col-span-2 mt-1 min-w-0 px-4 pb-4">
       {title}
-      <div className="mt-2 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <PullRequestMetaLine className="min-w-0 whitespace-nowrap">
-          {author}
-          {updated}
-        </PullRequestMetaLine>
-        {checkout}
+      <div className="mt-2 flex min-h-5 min-w-0 items-center whitespace-nowrap text-xs text-muted-foreground">
+        {author}
       </div>
       <div className="mt-4 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
@@ -119,7 +110,7 @@ export function PullRequestDetailTabBar<Tab extends string>({
       inert={inert}
     >
       <ToggleGroup
-        className="shrink-0"
+        className="max-w-full shrink-0 flex-wrap"
         size="segmented"
         variant="segmented"
         value={[value]}
@@ -161,7 +152,7 @@ export function PullRequestChecksStatusLine({
   return (
     <span
       className={cn(
-        "ml-auto flex h-4 min-w-0 flex-1 flex-wrap content-start items-center justify-end gap-x-1.5 overflow-hidden text-xs",
+        "ml-auto flex h-4 min-w-4 flex-1 flex-wrap content-start items-center justify-end gap-x-1.5 overflow-hidden text-xs",
         className,
       )}
       {...props}

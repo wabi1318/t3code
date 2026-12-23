@@ -44,7 +44,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useComposerDraftStore, usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { isElectron } from "../../env";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
@@ -168,7 +168,7 @@ function partitionBoard(input: {
   );
 }
 
-function toastActionFailure(title: string, error: unknown) {
+function toastActionFailure(title: string, error: unknown, m: MessageResolver) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -220,6 +220,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const gt = useGT();
   const messages = useMessages();
+  const m = messages;
   const shells = useQuietThreadShells();
   // As in the sidebar: a thread this client is launching is under way, not finished work.
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -481,13 +482,13 @@ export function BoardPage() {
   const settle = (ref: ScopedThreadRef) =>
     void settleThread(ref).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to settle thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to settle thread")), squashAtomCommandFailure(result), m);
       }
     });
   const snooze = (ref: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) =>
     void snoozeThread(ref, preset.snoozedUntil).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result), m);
       }
     });
   const setAsideForLater = (ref: ScopedThreadRef) =>
@@ -495,7 +496,7 @@ export function BoardPage() {
   const wake = (ref: ScopedThreadRef) =>
     void unsnoozeThread(ref).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to wake thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to wake thread")), squashAtomCommandFailure(result), m);
       }
     });
 

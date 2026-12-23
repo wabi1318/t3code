@@ -1,9 +1,17 @@
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "~/i18n/messages";
+import {
+  commandDisplayText,
+  splitFirstShellCommand,
+  tokenizeShellCommand,
+} from "@t3tools/client-runtime/work-log/command-label";
+import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
+import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
+import { mSource, msg } from "gt-react";
+import { type MessageResolver } from "~/i18n/messages";
 import type { OrchestrationV2ProjectedTurnItem, OrchestrationV2TurnItem } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-export type WorkTimelineStatus = "pending" | "in_progress" | "completed" | "blocked";
+export type WorkTimelineStatus = "pending" | "in_progress" | "completed" | "failed" | "stopped";
 export interface WorkTimelineNode {
   readonly id: string;
   readonly title: string;
@@ -25,8 +33,6 @@ export interface WorkTimelineNode {
   readonly parentId?: string;
   /** Short excerpt of the user input this work followed. */
   readonly prompt?: string;
-  /** Separator text. This row is not a task. */
-  readonly divider?: string;
 }
 
 export interface WorkTimelineSnapshot {
@@ -37,7 +43,8 @@ const STATUS_LABELS: Record<WorkTimelineStatus, string> = {
   pending: msg("Pending"),
   in_progress: msg("In progress"),
   completed: msg("Completed"),
-  blocked: msg("Blocked"),
+  failed: msg("Failed"),
+  stopped: msg("Stopped"),
 };
 
 type TurnVisibility = OrchestrationV2ProjectedTurnItem["visibility"];
@@ -59,6 +66,7 @@ export interface ThreadTimelineItem {
   readonly title?: string | null;
   readonly activityStatus?: string;
   readonly detail?: string;
+  readonly toolInput?: unknown;
   readonly changes?: ReadonlyArray<ThreadTimelineChange>;
   readonly text?: string;
   readonly parentId?: string | null;
@@ -81,31 +89,9 @@ const WORK_TYPES = new Set([
 const WORK_LIMIT = 40;
 const GENERIC_FILE_TITLE =
   /^(?:changed|updated|edited|modified)(?:\s+\d+)?\s+(?:a\s+)?files?$|^file changes?$/iu;
-const WORK_LABELS: Record<string, string> = {
-  command_execution: msg("Ran command"),
-  file_change: msg("Changed a file"),
-  file_search: msg("Searched files"),
-  web_search: msg("Searched the web"),
-  dynamic_tool: msg("Used a tool"),
-};
-
-/** Project the open thread. This does not read the work-timeline skill. */
-export function projectVisibleThreadTimeline(
-  rows: ReadonlyArray<{
-    readonly item: OrchestrationV2TurnItem;
-    readonly visibility: TurnVisibility;
-  }>,
-  resolve: MessageResolver = m,
-): WorkTimelineSnapshot {
-  return projectThreadTimeline(
-    rows.map((row) => toThreadTimelineItem(row.item, row.visibility)),
-    resolve,
-  );
-}
-
 export function projectThreadTimeline(
   items: ReadonlyArray<ThreadTimelineItem>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): WorkTimelineSnapshot {
   // Inherited rows are context from the parent thread. They stay out of the task tree.
   const ownItems = items.filter((item) => item.visibility !== "inherited");
@@ -121,7 +107,16 @@ function latestTasks(resolve: MessageResolver, items: readonly ThreadTimelineIte
     todoIndex = index;
     steps = item.steps;
   });
-  const plan = steps.map((step) => node(resolve, step.id, step.text, stepStatus(step.status)));
+  const plan = steps.map((step) => {
+    const heading = planHeading(resolve, step.text.trim());
+    return node(
+      resolve,
+      step.id,
+      heading ?? step.text,
+      stepStatus(step.status),
+      heading ? step.text : "",
+    );
+  });
   const work = presentWork(
     resolve,
     tagged
@@ -130,6 +125,19 @@ function latestTasks(resolve: MessageResolver, items: readonly ThreadTimelineIte
       .slice(-WORK_LIMIT),
   );
   return finishTaskNodes([...work, ...plan]);
+}
+
+function planHeading(resolve: MessageResolver, text: string): string | undefined {
+  if (japaneseTitle(text)) return undefined;
+  if (/^(?:run|execute)\b.*\btests?\b/iu.test(text)) return resolve(msg("Ran tests"));
+  if (/^(?:read|inspect|review|check)\s/iu.test(text)) return resolve(msg("Review details"));
+  if (/^(?:investigate|explore|research|analyze)\s/iu.test(text))
+    return resolve(msg("Investigate"));
+  if (/^(?:add|create|write)\s/iu.test(text)) return resolve(msg("Add new content"));
+  if (/^(?:implement|update|edit|modify|refactor|fix)\s/iu.test(text))
+    return resolve(msg("Make changes"));
+  if (/^(?:verify|validate|test)\s/iu.test(text)) return resolve(msg("Verify behavior"));
+  return undefined;
 }
 
 const PROMPT_LIMIT = 80;
@@ -264,18 +272,11 @@ function fileTree(
   input: string | null,
 ): readonly WorkTimelineNode[] {
   const files = uniqueFiles(resolve, [...run].reverse().flatMap(fileChangesOf));
-  const merged = mergedWorkStatus(resolve, run);
+  const status = mergedWorkStatus(run);
   const id = run.flatMap((item) => (item.id ? [item.id] : [])).join("+") || `files-${index}`;
   const owned = (row: WorkTimelineNode) => annotate(row, parentId, input);
   if (files.length === 0) {
-    return [
-      owned(
-        place(
-          node(resolve, id, resolve(msg("Updated a file")), merged.status, "", merged.label),
-          depth,
-        ),
-      ),
-    ];
+    return [owned(place(node(resolve, id, resolve(msg("Updated a file")), status), depth))];
   }
   const first = files[0];
   if (!first) return [];
@@ -284,7 +285,12 @@ function fileTree(
       owned(
         place(
           timed(
-            node(resolve, id, `${first.verb} ${first.name}`, merged.status, "", merged.label),
+            node(
+              resolve,
+              id,
+              resolve(msg`${{ verb: first.verb }} ${{ name: first.name }}`),
+              status,
+            ),
             run,
           ),
           depth,
@@ -302,9 +308,7 @@ function fileTree(
           sameVerb
             ? resolve(msg`${{ verb: first.verb }} ${{ count: files.length }} files`)
             : resolve(msg`${{ count: files.length }} files`),
-          merged.status,
-          "",
-          merged.label,
+          status,
         ),
         run,
       ),
@@ -316,10 +320,8 @@ function fileTree(
       node(
         resolve,
         `${id}:${fileIndex}`,
-        sameVerb ? file.name : `${file.verb} ${file.name}`,
-        merged.status,
-        "",
-        merged.label,
+        sameVerb ? file.name : resolve(msg`${{ verb: file.verb }} ${{ name: file.name }}`),
+        status,
       ),
       depth + 1,
     ),
@@ -352,29 +354,18 @@ function fileChangesOf(item: ThreadTimelineItem): readonly ThreadTimelineChange[
 function isGenericFile(item: ThreadTimelineItem): boolean {
   if (item.type !== "file_change") return false;
   const raw = (item.title ?? "").trim();
-  return raw.length === 0 || GENERIC_FILE_TITLE.test(raw);
+  return (
+    raw.length === 0 ||
+    GENERIC_FILE_TITLE.test(raw) ||
+    (!japaneseTitle(raw) && fileChangesOf(item).length > 0)
+  );
 }
 
-function mergedWorkStatus(
-  resolve: MessageResolver,
-  items: readonly ThreadTimelineItem[],
-): {
-  readonly status: WorkTimelineStatus;
-  readonly label: string;
-} {
-  const activities = items.map((item) => item.activityStatus ?? "");
-  const statuses = activities.map((activity) => workStatus(activity));
-  const status = statuses.includes("in_progress")
-    ? "in_progress"
-    : statuses.includes("blocked")
-      ? "blocked"
-      : "completed";
-  if (status === "in_progress") return { status, label: resolve(STATUS_LABELS[status]) };
-  if (activities.includes("failed")) return { status, label: resolve(msg("Failed")) };
-  if (activities.includes("cancelled") || activities.includes("interrupted")) {
-    return { status, label: resolve(msg("Stopped")) };
-  }
-  return { status, label: resolve(STATUS_LABELS[status]) };
+function mergedWorkStatus(items: readonly ThreadTimelineItem[]): WorkTimelineStatus {
+  const statuses = new Set(items.map((item) => workStatus(item.activityStatus ?? "")));
+  if (statuses.has("in_progress")) return "in_progress";
+  if (statuses.has("failed")) return "failed";
+  return statuses.has("stopped") ? "stopped" : "completed";
 }
 
 function place(row: WorkTimelineNode, depth: number): WorkTimelineNode {
@@ -494,7 +485,7 @@ function segmentByPrompt(nodes: readonly WorkTimelineNode[]): WorkTimelineNode[]
     current = [];
   };
   for (const node of nodes) {
-    if (node.depth === 0 && !node.compact && !node.divider) {
+    if (node.depth === 0 && !node.compact) {
       const next = node.prompt;
       if (open && next !== prompt) flush();
       prompt = next;
@@ -511,8 +502,6 @@ function workNode(
   item: ThreadTimelineItem,
   index: number,
 ): WorkTimelineNode {
-  const activity = item.activityStatus ?? "";
-  const status = workStatus(activity);
   const phrase =
     item.type === "file_change" ? fileChangePhrase(resolve, item) : workPhrase(resolve, item);
   const row = annotate(
@@ -521,17 +510,15 @@ function workNode(
         resolve,
         item.id || `work-${index}`,
         phrase.title,
-        status,
+        workStatus(item.activityStatus ?? ""),
         phrase.note,
-        workStatusLabel(resolve, activity, status),
       ),
       [item],
     ),
     item.parentId ?? null,
     item.input ?? null,
   );
-  const command = item.type === "command_execution" ? commandText(item.detail ?? "") : "";
-  return command && command !== phrase.title ? { ...row, command } : row;
+  return item.type === "command_execution" && phrase.note ? { ...row, command: phrase.note } : row;
 }
 
 function workPhrase(
@@ -545,21 +532,9 @@ function workPhrase(
       return searchPhrase(resolve, "files", item);
     case "web_search":
       return searchPhrase(resolve, "the web", item);
-    case "dynamic_tool":
-      return toolPhrase(resolve, item);
     default:
-      return plainPhrase(resolve, item);
+      return toolPhrase(resolve, item);
   }
-}
-
-function plainPhrase(
-  resolve: MessageResolver,
-  item: ThreadTimelineItem,
-): { readonly title: string; readonly note: string } {
-  const detail = shortenPaths(excerpt(item.detail ?? ""));
-  const titled = shortenPaths(excerpt((item.title ?? "").trim()));
-  const title = titled || detail || resolve(WORK_LABELS[item.type] ?? msg("Work"));
-  return { title, note: detail && detail !== title ? detail : "" };
 }
 
 function commandPhrase(
@@ -570,11 +545,12 @@ function commandPhrase(
   readonly note: string;
 } {
   const rawTitle = (item.title ?? "").trim();
-  const command = commandText(item.detail ?? "");
-  const summary = commandSummary(item.detail ?? "");
-  const title = isHumanTitle(rawTitle)
-    ? excerpt(shortenPaths(rawTitle))
-    : commandWords(resolve, summary);
+  const script = commandDisplayText(item.detail ?? "");
+  const command = commandText(script);
+  const title =
+    (rawTitle !== script && rawTitle !== item.detail && japaneseTitle(rawTitle)) ||
+    (command ? commandWords(resolve, script) : excerpt(shortenPaths(rawTitle))) ||
+    resolve(msg("Ran a command"));
   const note = command && command !== title ? command : "";
   return { title, note };
 }
@@ -584,24 +560,19 @@ function searchPhrase(
   kind: "files" | "the web",
   item: ThreadTimelineItem,
 ): { readonly title: string; readonly note: string } {
-  const rawTitle = (item.title ?? "").trim();
-  if (isHumanTitle(rawTitle) && !/^searched\b/iu.test(rawTitle)) {
-    return { title: excerpt(shortenPaths(rawTitle)), note: "" };
-  }
-  const query = shortenPaths((item.detail ?? "").trim());
+  const title = japaneseTitle(item.title ?? "");
+  if (title) return { title, note: "" };
+  return { title: searchTitle(resolve, kind, item.detail ?? ""), note: "" };
+}
+
+function searchTitle(resolve: MessageResolver, kind: "files" | "the web", value: string) {
+  const query = shortenPaths(value.trim());
   if (!query)
-    return {
-      title: kind === "files" ? resolve(msg("Searched files")) : resolve(msg("Searched the web")),
-      note: "",
-    };
+    return kind === "files" ? resolve(msg("Search files")) : resolve(msg("Search the web"));
   const short = query.length > 40 ? `${query.slice(0, 39)}…` : query;
-  return {
-    title:
-      kind === "files"
-        ? resolve(msg`Searched files for ${{ query: short }}`)
-        : resolve(msg`Searched the web for ${{ query: short }}`),
-    note: "",
-  };
+  return kind === "files"
+    ? resolve(msg`Searched files for ${{ query: short }}`)
+    : resolve(msg`Searched the web for ${{ query: short }}`);
 }
 
 function toolPhrase(
@@ -609,25 +580,50 @@ function toolPhrase(
   item: ThreadTimelineItem,
 ): { readonly title: string; readonly note: string } {
   const tool = (item.detail ?? "").trim();
-  const title = shortenPaths((item.title ?? "").trim());
-  if (title && title.toLowerCase() !== tool.toLowerCase())
-    return { title: excerpt(title), note: "" };
-  if (/^read$/iu.test(tool)) return { title: resolve(msg("Read a file")), note: "" };
+  const title = japaneseTitle(item.title ?? "");
+  if (title) return { title, note: "" };
+  const input = item.toolInput;
+  const status = item.activityStatus;
+  const presentation = resolveWorkEntryToolPresentation(
+    {
+      label: tool,
+      toolData: { input },
+      toolLifecycleStatus:
+        status === "completed" || status === "failed"
+          ? status
+          : status === "cancelled" || status === "interrupted"
+            ? "stopped"
+            : "inProgress",
+    },
+    undefined,
+    resolve,
+  );
+  if (presentation) return { title: presentation.displayName, note: "" };
+  if (/^(?:read|read_file|view_image)$/iu.test(tool)) {
+    const path = collectToolFilePaths({ input })[0] ?? item.title?.match(/^Read\s+(.+)$/iu)?.[1];
+    if (tool === "view_image")
+      return { title: resolve(msg("View image")), note: path ? fileBasename(path) : "" };
+    return {
+      title: path
+        ? resolve(msg`Read ${{ name: fileBasename(path) }}`)
+        : resolve(msg("Read a file")),
+      note: "",
+    };
+  }
+  if (/^(?:grep|glob|search)$/iu.test(tool)) {
+    return {
+      title: formatSearchToolLabel({ input }, resolve) ?? resolve(msg("Search files")),
+      note: "",
+    };
+  }
   if (tool) return { title: resolve(msg`Used ${{ tool }}`), note: "" };
   return { title: resolve(msg("Used a tool")), note: "" };
 }
 
-function isHumanTitle(title: string): boolean {
-  if (!/\s/u.test(title)) return false;
-  if (/[\\/]|&&|\|\||[<>]|\.bin\b/u.test(title)) return false;
-  if (
-    /^(?:cd|vp|pnpm|npm|npx|git|rg|ls|cat|echo|ln|rm|mkdir|node|python|bash|sh|effect-tsgo)\b/u.test(
-      title,
-    )
-  ) {
-    return false;
-  }
-  return !/^(?:ran command|command|bash|shell)$/iu.test(title);
+function japaneseTitle(title: string): string {
+  return /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(title)
+    ? excerpt(shortenPaths(title))
+    : "";
 }
 
 function commandText(raw: string): string {
@@ -641,34 +637,66 @@ function commandText(raw: string): string {
   );
 }
 
-function commandSummary(raw: string): string {
-  const line = raw.split("\n", 1)[0] ?? "";
-  const parts = line
-    .split(/\s*(?:&&|\|\||;)\s*/u)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  const useful =
-    parts.find((part) => !/^(?:cd|echo|ln|rm|mkdir)\b/u.test(part)) ?? parts.at(-1) ?? line.trim();
-  const command = shortenPaths(useful)
-    .replace(/\.\/node_modules\/\.bin\//gu, "")
-    .replace(/\s*(?:>>?|2>&1)\b.*/u, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  if (command.length <= 60) return command;
-  return `${command.slice(0, 59)}…`;
-}
-
-function commandWords(resolve: MessageResolver, summary: string): string {
-  if (!summary) return resolve(msg("Ran a command"));
-  if (/^vp\s+test\b/u.test(summary)) return resolve(msg("Ran tests"));
-  if (/\bapp-sync\b/u.test(summary)) return resolve(msg("Installed the app"));
-  if (/^vp\s+fmt\b/u.test(summary)) return resolve(msg("Formatted files"));
-  if (/^vp\s+lint\b/u.test(summary)) return resolve(msg("Linted files"));
-  if (/\beffect-tsgo\b|\btsc\b|\btsrs\b/u.test(summary)) return resolve(msg("Typechecked"));
-  if (/^git\b/u.test(summary)) return resolve(msg("Ran git"));
-  if (/^rg\b/u.test(summary)) return resolve(msg("Searched files"));
-  const tokens = summary.split(/\s+/u).slice(0, 3).join(" ");
-  return resolve(msg`Ran ${{ command: tokens }}`);
+function commandWords(resolve: MessageResolver, script: string): string {
+  let rest: string | null = script;
+  let words: string[] = [];
+  for (let i = 0; rest && i < 16; i++) {
+    const part = splitFirstShellCommand(rest);
+    rest = part.remainingCommand;
+    words = tokenizeShellCommand(part.firstCommand) ?? [];
+    while (words[0] && /^\w+=/u.test(words[0])) words.shift();
+    if (words.length && !/^(?:cd|echo|set|export|pwd)$/u.test(words[0] ?? "")) break;
+  }
+  const program = fileBasename(words[0] ?? "");
+  if (!program) return resolve(msg("Ran a command"));
+  const args = words.slice(1);
+  if (program === "git") {
+    const action = args[0] === "-C" ? args[2] : args[0];
+    if (action === "status") return resolve(msg("Check working tree status"));
+    if (action === "diff") return resolve(msg("Review changes"));
+    if (action === "log") return resolve(msg("Check commit history"));
+    return action ? resolve(msg`Ran ${{ command: `git ${action}` }}`) : resolve(msg("Ran git"));
+  }
+  if (program === "rg" || program === "grep") {
+    if (args.includes("--files")) return resolve(msg("List files"));
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i] ?? "";
+      if (
+        /^(?:-[gGtTCABm]|--(?:glob|type|type-not|context|after-context|before-context|max-count))$/u.test(
+          arg,
+        )
+      ) {
+        i++;
+      } else if (!arg.startsWith("-")) {
+        return searchTitle(resolve, "files", arg);
+      }
+    }
+    return resolve(msg("Search files"));
+  }
+  if (program === "ls" || program === "find" || program === "tree")
+    return resolve(msg("List files"));
+  if (/^(?:cat|head|tail|less|sed)$/u.test(program)) {
+    const name = args.at(-1);
+    if (program === "sed" && !args.includes("-n")) return resolve(msg`Ran ${{ command: program }}`);
+    return name && !name.startsWith("-") && !/^\d+$/u.test(name)
+      ? resolve(msg`Read ${{ name: fileBasename(name) }}`)
+      : resolve(msg("Read a file"));
+  }
+  const task = /^(?:vp|npm|pnpm|yarn|bun|npx|cargo|go|make)$/u.test(program)
+    ? args[0] === "run" || args[0] === "exec"
+      ? args[1]
+      : args[0]
+    : program;
+  if (task === "app-sync") return resolve(msg("Installed the app"));
+  if (task === "fmt" || task === "format") return resolve(msg("Formatted files"));
+  if (task === "lint" || task === "eslint") return resolve(msg("Linted files"));
+  if (task === "typecheck" || task === "effect-tsgo" || task === "tsc" || task === "tsrs")
+    return resolve(msg("Typechecked"));
+  if (task === "check" || task === "check:changed") return resolve(msg("Check code"));
+  if (task === "build") return resolve(msg("Build project"));
+  if (program !== "test" && /^(?:test|vitest|jest|pytest)(?:$|:)/u.test(task ?? ""))
+    return resolve(msg("Ran tests"));
+  return resolve(msg`Ran ${{ command: program }}`);
 }
 
 function shortenPaths(text: string): string {
@@ -688,23 +716,13 @@ function fileChangePhrase(
   const paths = changes.map((change) => change.path).filter((path) => path.length > 0);
   if (paths.length === 0 && item.detail) paths.push(item.detail);
   const names = [...new Set(paths.map(fileBasename))];
-  const verb = fileVerb(resolve, changes);
   const raw = (item.title ?? "").trim();
-  const generic = raw.length === 0 || GENERIC_FILE_TITLE.test(raw);
-  if (!generic) {
-    const title = excerpt(raw);
-    const note = names
-      .filter((name) => !title.includes(name))
-      .slice(0, 4)
-      .join(", ");
-    return { title, note };
-  }
-  if (names.length === 0) return { title: resolve(msg("Updated a file")), note: "" };
-  if (names.length === 1) return { title: `${verb} ${names[0]}`, note: "" };
-  return {
-    title: resolve(msg`${{ verb }} ${{ name: names[0] }} and ${{ count: names.length - 1 }} more`),
-    note: names.slice(0, 4).join(", "),
-  };
+  const title = excerpt(raw);
+  const note = names
+    .filter((name) => !title.includes(name))
+    .slice(0, 4)
+    .join(", ");
+  return { title, note };
 }
 
 function fileVerb(resolve: MessageResolver, changes: ReadonlyArray<ThreadTimelineChange>): string {
@@ -725,21 +743,9 @@ function fileBasename(path: string): string {
 }
 
 function workStatus(activity: string): WorkTimelineStatus {
-  if (activity === "completed") return "completed";
-  if (activity === "failed" || activity === "cancelled" || activity === "interrupted") {
-    return "blocked";
-  }
+  if (activity === "completed" || activity === "failed") return activity;
+  if (activity === "cancelled" || activity === "interrupted") return "stopped";
   return "in_progress";
-}
-
-function workStatusLabel(
-  resolve: MessageResolver,
-  activity: string,
-  status: WorkTimelineStatus,
-): string {
-  if (activity === "failed") return resolve(msg("Failed"));
-  if (activity === "cancelled" || activity === "interrupted") return resolve(msg("Stopped"));
-  return resolve(STATUS_LABELS[status]);
 }
 
 function node(
@@ -748,19 +754,18 @@ function node(
   title: string,
   status: WorkTimelineStatus,
   note = "",
-  statusLabel = resolve(STATUS_LABELS[status]),
 ): WorkTimelineNode {
   return {
     id,
     title,
     status,
-    statusLabel,
+    statusLabel: resolve(STATUS_LABELS[status]),
     note,
     depth: 0,
   };
 }
 
-function toThreadTimelineItem(
+export function toThreadTimelineItem(
   item: OrchestrationV2TurnItem,
   visibility: TurnVisibility,
 ): ThreadTimelineItem {
@@ -776,6 +781,7 @@ function toThreadTimelineItem(
     updatedAt: item.updatedAt,
     ...(visibility === "local" ? {} : { visibility }),
   };
+  if (item.type === "dynamic_tool") return { ...view, toolInput: item.input };
   if (item.type === "user_message") return { ...view, text: item.text };
   if (item.type === "todo_list") return { ...view, steps: item.steps };
   if (item.type === "file_change") {
@@ -797,7 +803,7 @@ function toThreadTimelineItem(
 function workDetail(item: OrchestrationV2TurnItem): string {
   switch (item.type) {
     case "command_execution":
-      return item.input.split("\n", 1)[0]?.trim() ?? "";
+      return item.input;
     case "file_change":
       return item.fileName;
     case "file_search":

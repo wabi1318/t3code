@@ -29,7 +29,7 @@ import {
   selectInheritedBackgroundTurnItems,
 } from "./RunExecutionService.ts";
 
-type Event = ProviderAdapter.ProviderAdapterV2Event;
+type Event = ProviderAdapter.ProviderAdapterEvent;
 type WorkflowAgent = NonNullable<OrchestrationV2Subagent["workflow"]>["agents"][number];
 
 const driver = ProviderDriverKind.make("codex");
@@ -108,6 +108,12 @@ it("checkpoints only counters of an unviewed running turn and flushes the latest
       ...first.providerTurn,
       model,
       tokenUsage: { usedTokens, updatedAt: DateTime.formatIso(at) },
+      turnTokenUsage: {
+        usageStatus: "partial" as const,
+        usageScope: "main_agent" as const,
+        hasSubagents: false,
+        inputTokens: usedTokens,
+      },
     },
   });
   assert.isFalse(usage.offer(update(1), 0, false).hold);

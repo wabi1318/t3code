@@ -1,3 +1,5 @@
+import { usePullRequestCommentDeletion } from "./usePullRequestCommentDeletion";
+import { usePullRequestReply, type ReplyButtonFor } from "./usePullRequestReply";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -20,12 +22,12 @@ import {
   ExternalLinkIcon,
   FileCode2Icon,
   GitCommitHorizontalIcon,
+  LinkIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part, select } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import {
   useEffect,
   useEffectEvent,
@@ -36,10 +38,13 @@ import {
 } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { RelativeTime } from "~/components/RelativeTime";
 
+import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { Button } from "../ui/button";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -84,6 +89,8 @@ import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeReque
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ReactionSurface {
+  readonly deleteButtonFor: ReturnType<typeof usePullRequestCommentDeletion>;
+  readonly replyButtonFor: ReplyButtonFor;
   revealAnchor?: string | null;
   readonly canReact: (event: PullRequestTimelineEvent) => boolean;
   /** Absent where there is no composer beside the panel to add a remark to. */
@@ -231,18 +238,27 @@ type OpenOnHost = (
   event: { readonly metaKey: boolean; readonly ctrlKey: boolean; readonly button?: number },
 ) => void;
 
-function OpenOnHostButton({ url, onOpen }: { url: string | null; onOpen: OpenOnHost }) {
+function ActivityLinks({ url, onOpen }: { url: string | null; onOpen: OpenOnHost }) {
   const gt = useGT();
   return url === null ? null : (
-    <Button
-      size="icon-xs"
-      variant="ghost-muted"
-      className="-mr-1 shrink-0"
-      aria-label={gt`Open activity on host`}
-      onClick={(event) => onOpen(url, event)}
-    >
-      <ExternalLinkIcon className="size-3" />
-    </Button>
+    <>
+      <MessageCopyButton
+        text={url}
+        label={gt`Copy comment link`}
+        icon={LinkIcon}
+        size="icon-xs"
+        variant="ghost"
+      />
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        className="-mr-1 shrink-0"
+        aria-label={gt`Open activity on host`}
+        onClick={(event) => onOpen(url, event)}
+      >
+        <ExternalLinkIcon className="size-3" />
+      </Button>
+    </>
   );
 }
 
@@ -253,7 +269,7 @@ function ConversationCard({
   onOpen,
   reactions,
   showPath = true,
-  reply = false,
+  parentThreadId,
   resolveButton = null,
 }: {
   event: PullRequestTimelineEvent;
@@ -263,9 +279,10 @@ function ConversationCard({
   reactions: ReactionSurface;
   showPath?: boolean;
   /** A reply goes with its conversation, from the card that heads it. */
-  reply?: boolean;
+  parentThreadId?: string;
   resolveButton?: ReactNode;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const canReact = reactions.canReact(event);
   const [editing, setEditing] = useState(false);
@@ -335,7 +352,9 @@ function ConversationCard({
               {showPath && event.path ? (
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <FileCode2Icon aria-hidden className="size-3 shrink-0" />
-                  <span className="truncate">{event.path}</span>
+                  <span dir="ltr" className="truncate">
+                    {event.path}
+                  </span>
                 </span>
               ) : null}
             </PullRequestMetaLine>
@@ -343,8 +362,12 @@ function ConversationCard({
           {editable !== null && !editing ? (
             <PullRequestEditButton aria-label={gt`Edit comment`} onClick={() => setEditing(true)} />
           ) : null}
+          {event.comment && !editing ? reactions.deleteButtonFor(event.comment) : null}
+          {event.comment
+            ? reactions.replyButtonFor(event.comment, event.thread?.id ?? parentThreadId)
+            : null}
           {resolveButton}
-          {event.body && event.comment && !reply ? (
+          {event.body && event.comment && !parentThreadId ? (
             <AddToChatButton comment={event.comment} reactions={reactions} />
           ) : null}
           {canReact || event.reactions.length > 0 ? (
@@ -358,7 +381,7 @@ function ConversationCard({
               onRefresh={reactions.onRefresh}
             />
           ) : null}
-          <OpenOnHostButton url={event.url} onOpen={onOpen} />
+          <ActivityLinks url={event.url} onOpen={onOpen} />
         </div>
       </div>
       {editing && editable !== null ? (
@@ -432,6 +455,7 @@ function ConversationGroup({
     disclosure.onChange(next);
   };
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const actors = uniqueConversationActors(events);
   const first = events[0];
   if (first === undefined) return null;
@@ -457,8 +481,8 @@ function ConversationGroup({
                 {gt`${plural(
                   { count: events.length },
                   {
-                    one: part`${{ formatted: events.length.toLocaleString() }} comment`,
-                    other: part`${{ formatted: events.length.toLocaleString() }} comments`,
+                    one: part`${{ formatted: formatCount(events.length) }} comment`,
+                    other: part`${{ formatted: formatCount(events.length) }} comments`,
                   },
                 )}`}
               </span>
@@ -466,8 +490,8 @@ function ConversationGroup({
                 {gt`${plural(
                   { count: actors.length },
                   {
-                    one: part`${{ formatted: actors.length.toLocaleString() }} author`,
-                    other: part`${{ formatted: actors.length.toLocaleString() }} authors`,
+                    one: part`${{ formatted: formatCount(actors.length) }} author`,
+                    other: part`${{ formatted: formatCount(actors.length) }} authors`,
                   },
                 )}`}{" "}
                 · <RelativeTime timestamp={first.at} />
@@ -526,6 +550,7 @@ function ReviewThreadEvent({
   reactions: ReactionSurface;
 }) {
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const dismissed = pullRequestReviewOutcome(event.reviewState) === "dismissed";
   const [expanded, setExpanded] = useState(
     () =>
@@ -593,8 +618,8 @@ function ReviewThreadEvent({
                 {gt`${plural(
                   { count: replyCount },
                   {
-                    one: part`${{ formatted: replyCount.toLocaleString() }} reply`,
-                    other: part`${{ formatted: replyCount.toLocaleString() }} replies`,
+                    one: part`${{ formatted: formatCount(replyCount) }} reply`,
+                    other: part`${{ formatted: formatCount(replyCount) }} replies`,
                   },
                 )}`}
               </>
@@ -636,7 +661,7 @@ function ReviewThreadEvent({
                   onOpen={onOpen}
                   reactions={reactions}
                   showPath={false}
-                  reply
+                  parentThreadId={thread.id}
                 />
               ))}
             </div>
@@ -654,44 +679,60 @@ function ReviewThreadEvent({
 
 function CommitEvent({
   event,
+  commitUrl,
   onOpen,
 }: {
   event: PullRequestTimelineEvent;
+  commitUrl: string | null;
   onOpen: (oid: string) => void;
 }) {
   const gt = useGT();
   return (
-    <button
-      type="button"
-      className="group relative mb-5 block w-full cursor-pointer rounded-sm pl-12 text-left outline-none [contain-intrinsic-block-size:48px] [content-visibility:auto] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      aria-label={gt`View commit ${{ sha: event.id }}`}
-      onClick={() => onOpen(event.id)}
-    >
-      <ActorTimelineMarker
-        actors={event.commitAuthors}
-        fallback={<GitCommitHorizontalIcon className="size-3.5" />}
-      />
-      <div className="flex min-w-0 items-center gap-2.5 py-1.5">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary">
-            {event.body ?? gt`Untitled commit`}
+    <div className="mb-5 flex items-center gap-1.5 [contain-intrinsic-block-size:48px] [content-visibility:auto]">
+      <button
+        type="button"
+        className="group relative min-w-0 flex-1 cursor-pointer rounded-sm pl-12 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-label={gt`View commit ${{ sha: event.id }}`}
+        onClick={() => onOpen(event.id)}
+      >
+        <ActorTimelineMarker
+          actors={event.commitAuthors}
+          fallback={<GitCommitHorizontalIcon className="size-3.5" />}
+        />
+        <div className="flex min-w-0 items-center gap-2.5 py-1.5">
+          <div className="min-w-0 flex-1">
+            <div
+              className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary"
+              dir={event.body ? textDirection(event.body) : undefined}
+            >
+              {event.body ?? gt`Untitled commit`}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground">
+              <code className="font-mono">{event.id.slice(0, 7)}</code>
+              <span>
+                <RelativeTime timestamp={event.at} />
+              </span>
+            </div>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground">
-            <code className="font-mono">{event.id.slice(0, 7)}</code>
-            <span>
-              <RelativeTime timestamp={event.at} />
-            </span>
-          </div>
+          {event.additions !== null && event.deletions !== null ? (
+            <PullRequestDiffStat
+              additions={event.additions}
+              deletions={event.deletions}
+              className="ml-auto shrink-0 font-mono text-3xs"
+            />
+          ) : null}
         </div>
-        {event.additions !== null && event.deletions !== null ? (
-          <PullRequestDiffStat
-            additions={event.additions}
-            deletions={event.deletions}
-            className="ml-auto shrink-0 font-mono text-3xs"
-          />
-        ) : null}
-      </div>
-    </button>
+      </button>
+      {commitUrl ? (
+        <MessageCopyButton
+          text={commitUrl}
+          label={gt`Copy link`}
+          icon={LinkIcon}
+          size="icon-xs"
+          variant="ghost"
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -844,7 +885,9 @@ function ReviewVerdictEvent({
               {event.path ? (
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <FileCode2Icon aria-hidden className="size-3 shrink-0" />
-                  <span className="truncate">{event.path}</span>
+                  <span dir="ltr" className="truncate">
+                    {event.path}
+                  </span>
                 </span>
               ) : null}
             </PullRequestMetaLine>
@@ -864,7 +907,7 @@ function ReviewVerdictEvent({
             onRefresh={reactions.onRefresh}
           />
         ) : null}
-        <OpenOnHostButton url={event.url} onOpen={onOpen} />
+        <ActivityLinks url={event.url} onOpen={onOpen} />
       </div>
       {event.body ? (
         <TimelineBody
@@ -931,9 +974,26 @@ export function PullRequestTimelineTab({
   const matches = (event: PullRequestTimelineEvent) =>
     anchor !== null && pullRequestTimelineEventMatches(event, anchor);
 
-  const term = changeRequestTermKind(sourceControlClients.get(detail.provider).changeRequest);
+  const provider = sourceControlClients.get(detail.provider);
+  const term = changeRequestTermKind(provider.changeRequest);
+  const repository = sourceControlClients.parseChangeRequestUrl(detail.url)?.link;
   const newestCommitAt = newestPullRequestCommitAt(detail.commits);
+  const deleteButtonFor = usePullRequestCommentDeletion({
+    detail,
+    environmentId,
+    reference,
+    onRefresh,
+  });
+  const { replyButtonFor, replyDialog } = usePullRequestReply({
+    detail,
+    environmentId,
+    reference,
+    threadRef,
+    onRefresh,
+  });
   const reactions: ReactionSurface = {
+    replyButtonFor,
+    deleteButtonFor,
     revealAnchor: anchor,
     canReact: (event) =>
       event.comment !== undefined && canReactPullRequestComment(detail, event.comment),
@@ -1048,7 +1108,17 @@ export function PullRequestTimelineTab({
         />
       );
     }
-    if (event.kind === "commit") return <CommitEvent event={event} onOpen={onOpenCommit} />;
+    if (event.kind === "commit") {
+      const commitUrl = repository
+        ? (provider.commitUrl?.({
+            host: repository.host,
+            repository: repository.repository,
+            webUrl: repository.repositoryUrl,
+            sha: event.id,
+          }) ?? null)
+        : null;
+      return <CommitEvent event={event} commitUrl={commitUrl} onOpen={onOpenCommit} />;
+    }
     const outcome = pullRequestReviewOutcome(event.reviewState);
     if (outcome !== null) {
       return (
@@ -1086,35 +1156,38 @@ export function PullRequestTimelineTab({
   // Virtualized: a large pull request has thousands of events, and mounting every one stalls
   // the page. The connector line is drawn by the content container, behind the rows.
   return (
-    <LegendList<PullRequestTimelineRow>
-      ref={(list: LegendListRef | null) => {
-        listRef.current = list;
-        scrollerRef(list?.getScrollableNode() ?? null);
-      }}
-      data={rows}
-      extraData={{ editable, reactions, newestCommitAt }}
-      keyExtractor={rowKey}
-      renderItem={renderRow}
-      estimatedItemSize={140}
-      onScroll={(event) => {
-        if (!restoringScroll.current) {
-          timelineScrollTopByScopeKey.set(viewKey, event.nativeEvent.contentOffset.y);
+    <>
+      {replyDialog}
+      <LegendList<PullRequestTimelineRow>
+        ref={(list: LegendListRef | null) => {
+          listRef.current = list;
+          scrollerRef(list?.getScrollableNode() ?? null);
+        }}
+        data={rows}
+        extraData={{ editable, reactions, newestCommitAt }}
+        keyExtractor={rowKey}
+        renderItem={renderRow}
+        estimatedItemSize={140}
+        onScroll={(event) => {
+          if (!restoringScroll.current) {
+            timelineScrollTopByScopeKey.set(viewKey, event.nativeEvent.contentOffset.y);
+          }
+        }}
+        tabIndex={-1}
+        data-workspace-focus-default
+        className="scrollbar-gutter-both h-full px-4 outline-none"
+        contentContainerClassName="relative mx-auto w-full max-w-3xl before:absolute before:bottom-10 before:left-[15px] before:top-6 before:w-px before:bg-border/45"
+        ListHeaderComponent={
+          anchor !== null && targetIndex < 0 && revealUrl === undefined ? (
+            <p role="status" className="py-4 text-xs text-muted-foreground">
+              <T>The linked item is not in the loaded activity.</T>
+            </p>
+          ) : (
+            <div className="h-5" />
+          )
         }
-      }}
-      tabIndex={-1}
-      data-workspace-focus-default
-      className="scrollbar-gutter-both h-full px-4 outline-none"
-      contentContainerClassName="relative mx-auto w-full max-w-3xl before:absolute before:bottom-10 before:left-[15px] before:top-6 before:w-px before:bg-border/45"
-      ListHeaderComponent={
-        anchor !== null && targetIndex < 0 && revealUrl === undefined ? (
-          <p role="status" className="py-4 text-xs text-muted-foreground">
-            <T>The linked item is not in the loaded activity.</T>
-          </p>
-        ) : (
-          <div className="h-5" />
-        )
-      }
-      ListFooterComponent={<div className="h-5" />}
-    />
+        ListFooterComponent={<div className="h-5" />}
+      />
+    </>
   );
 }

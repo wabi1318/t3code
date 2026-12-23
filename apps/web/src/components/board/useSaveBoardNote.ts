@@ -1,9 +1,8 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { threadEnvironment } from "../../state/threads";
 import {
   threadTriagePermitted,
@@ -12,20 +11,21 @@ import {
 import { toastManager } from "../ui/toast";
 import { fillEmptyComposer, useCreateBoardThread } from "./useCreateBoardThread";
 
-function toastSaveFailure(description?: string) {
-  toastManager.add({
-    type: "error",
-    title: m(msg("Could not save the note")),
-    ...(description === undefined ? {} : { description }),
-  });
-}
-
 /**
  * Keeps `text` as a thread set aside for later in `project`. Nothing runs: the text names the
  * thread and waits in its composer on this device, ready to send once the user opens it. The
  * title holds the whole note, not a short seed, because it is the only copy other devices get.
  */
 export function useSaveBoardNote() {
+  const m = useMessages();
+  function toastSaveFailure(description?: string) {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not save the note")),
+      ...(description === undefined ? {} : { description }),
+    });
+  }
+
   const createBoardThread = useCreateBoardThread();
   const snoozeThread = useOrchestrationCommand(
     threadEnvironment.snooze,

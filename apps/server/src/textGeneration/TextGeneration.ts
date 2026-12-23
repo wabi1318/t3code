@@ -47,6 +47,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
+  | "generateCommandSummary"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -83,7 +84,12 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    // A command goes only to the provider that asked to run it: never to a fallback below, and
+    // never to a text generator that shares its id.
+    const askingProviderOnly = operation === "generateCommandSummary";
+    const textGenerator = askingProviderOnly
+      ? undefined
+      : yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
@@ -116,6 +122,12 @@ export const make = Effect.gen(function* () {
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+      if (askingProviderOnly) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "This thread's provider cannot generate text right now.",
+        });
+      }
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -204,6 +216,28 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
+      );
+    }),
+    generateCommandSummary: Effect.fn("TextGeneration.generateCommandSummary")(function* (input) {
+      const operation = "generateCommandSummary";
+      const { instanceId } = input.modelSelection;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({ operation, detail: "Could not read settings.", cause }),
+        ),
+      );
+      if (!resolveProjectProviderInstanceEnabled(settings, input.projectId ?? null, instanceId)) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "This thread's provider is turned off for its project.",
+        });
+      }
+      return yield* generate(
+        operation,
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) => service.generateCommandSummary({ ...input, modelSelection }),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(

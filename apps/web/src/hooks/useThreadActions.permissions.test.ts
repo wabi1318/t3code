@@ -62,6 +62,10 @@ const state = vi.hoisted(() => ({
   sessionLookupFails: false,
 }));
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
@@ -511,6 +515,15 @@ describe("thread action permissions", () => {
       ...(expected === "removed" ? ["removeWorktree", "refreshStatus"] : []),
     ]);
   }
+
+  it("deletes without asking about or explicitly removing the worktree when requested", async () => {
+    seedWorktreeThread();
+    expect(
+      (await useThreadActions().deleteThread(target, { promptForWorktreeCleanup: false }))._tag,
+    ).toBe("Success");
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
+  });
 
   it("offers to delete the worktree that only its side chats and subagents share", async () => {
     const sideChatId = ThreadId.make("side-chat");

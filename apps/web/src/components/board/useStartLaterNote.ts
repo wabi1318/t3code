@@ -6,9 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { newMessageId } from "~/lib/utils";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
@@ -66,7 +65,7 @@ function readNoteDraft(threadRef: ScopedThreadRef, note: string): "none" | "note
     : "edited";
 }
 
-function toastStartFailure(description?: string) {
+function toastStartFailure(m: ReturnType<typeof useMessages>, description?: string) {
   toastManager.add({
     type: "error",
     title: m(msg("Could not start the note")),
@@ -80,6 +79,9 @@ function toastStartFailure(description?: string) {
  * over the note on this device is theirs to send, so that thread opens instead.
  */
 export function useStartLaterNote() {
+  const m = useMessages();
+  const toastStartFailureFor = (description?: string) => toastStartFailure(m, description);
+
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,
@@ -100,7 +102,7 @@ export function useStartLaterNote() {
     const project = readProject(scopeProjectRef(thread.environmentId, thread.projectId));
     const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
     if (project === null || config === undefined) {
-      toastStartFailure(
+      toastStartFailureFor(
         m(msg("This project's environment has not finished loading. Try again in a moment.")),
       );
       return "unsent";
@@ -141,7 +143,7 @@ export function useStartLaterNote() {
             }
           : null;
     if (usesWorktree && worktree === null) {
-      toastStartFailure(m(msg("Select a base branch before sending in New worktree mode.")));
+      toastStartFailureFor(m(msg("Select a base branch before sending in New worktree mode.")));
       openThread();
       return "unsent";
     }
@@ -153,7 +155,7 @@ export function useStartLaterNote() {
       });
       if (approval.status === "cancelled") return "unsent";
       if (approval.status === "blocked") {
-        toastStartFailure(approval.message);
+        toastStartFailureFor(approval.message);
         return "unsent";
       }
     }
@@ -195,7 +197,7 @@ export function useStartLaterNote() {
         });
         return "uncertain";
       }
-      reportBoardCommandFailure(result, toastStartFailure);
+      reportBoardCommandFailure(result, toastStartFailureFor);
       return "unsent";
     }
     // The note was put in this device's composer when it was saved; it is sent now.
@@ -217,7 +219,7 @@ export function useStartLaterNote() {
       },
       (error: unknown) => {
         startedNoteKeys.delete(key);
-        toastStartFailure(error instanceof Error ? error.message : undefined);
+        toastStartFailureFor(error instanceof Error ? error.message : undefined);
       },
     );
   };

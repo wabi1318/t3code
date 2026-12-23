@@ -25,6 +25,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateBranchName",
   "generateThreadTitle",
   "generateReviewGuide",
+  "generateCommandSummary",
   "generateTranscriptionPostProcessing",
 ]);
 
@@ -221,7 +222,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         if (broken !== undefined) {
           return yield* new TextGenerationError({ operation: input.operation, detail: broken });
         }
-        const client = openCodeRuntime.createOpenCodeSdkClient({
+        const client = yield* openCodeRuntime.createOpenCodeSdkClient({
           baseUrl: server.url,
           directory: input.cwd,
           ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),

@@ -12,7 +12,10 @@ import {
   antigravitySubagentOutput,
   antigravityToolOutlivesPrompt,
   classifyAntigravitySubagentToolCall,
+  createAntigravityPromptSteerBoundary,
+  isAntigravityForwardedChildToolUpdate,
   isAntigravityUserInputRequest,
+  makeAntigravityUpdateStepsPlans,
   makeAntigravityUserInputResponse,
   normalizeAntigravitySessionUpdate,
   normalizeAntigravityToolCall,
@@ -197,7 +200,25 @@ describe("Antigravity permissions and questions", () => {
         title: "Run command",
         rawInput: { CommandLine: " ", command_line: "git status --short\r", cwd: null },
       }),
-    ).toEqual({ prompt: "git status --short\r" });
+    ).toEqual({ prompt: "git status --short\r", isShellCommand: true });
+
+    expect(
+      present({
+        toolCallId: "mcp-command",
+        kind: "other",
+        title: "Run deploy tool",
+        rawInput: { command: "restart" },
+      }),
+    ).toEqual({ prompt: "restart" });
+
+    expect(
+      present({
+        toolCallId: "cmd-cut",
+        kind: "execute",
+        title: "Run command",
+        rawInput: { CommandLine: "echo start\n\n[Command truncated]" },
+      }),
+    ).toEqual({ prompt: "echo start\n\n[Command truncated]" });
 
     expect(
       present({
@@ -206,7 +227,7 @@ describe("Antigravity permissions and questions", () => {
         title: "Run command",
         rawInput: { CommandLine: longCommand },
       }),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     expect(
       present({
@@ -276,7 +297,7 @@ describe("Antigravity permissions and questions", () => {
         parsePermissionRequest(idOnlyLongRequest),
         trackedLong,
       ),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     const trackedLongUpdated = normalizeAntigravityToolCall(
       mergeToolCallState(
@@ -304,7 +325,7 @@ describe("Antigravity permissions and questions", () => {
         parsePermissionRequest(idOnlyLongUpdatedRequest),
         trackedLongUpdated,
       ),
-    ).toEqual({ prompt: longCommand });
+    ).toEqual({ prompt: longCommand, isShellCommand: true });
 
     const trackedClearedInitial = normalizeAntigravityToolCall(
       parseToolUpdate({
@@ -416,7 +437,7 @@ describe("Antigravity permissions and questions", () => {
         parsedSubjectCommand,
         trackedClearedInitial,
       ),
-    ).toBeUndefined();
+    ).toEqual({ prompt: "git diff --stat", isShellCommand: true });
     expect(parsedSubjectCommand.detail).toBe("git diff --stat");
 
     expect(
@@ -1130,5 +1151,99 @@ describe("Antigravity served reads", () => {
       }).toolCall,
     );
     expect(foreignCall.data.rawInput).toEqual({ message: "Hello", toolSummary: "Send greeting" });
+  });
+});
+
+describe("Antigravity forwarded child tool updates", () => {
+  it("classifies forwarded child tool updates and ignores them in plans and steer boundaries", () => {
+    const root = "11111111-2222-4333-8444-555555555555";
+    const child = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const nested = "ffffffff-0000-4111-8222-333333333333";
+
+    expect(
+      isAntigravityForwardedChildToolUpdate({
+        sessionId: root,
+        update: { sessionUpdate: "tool_call", toolCallId: `${child}:call_1`, title: "Read" },
+      }),
+    ).toBe(true);
+    expect(
+      isAntigravityForwardedChildToolUpdate({
+        sessionId: root,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: `${child}:${nested}:call_2`,
+          status: "completed",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isAntigravityForwardedChildToolUpdate({
+        sessionId: root,
+        update: {
+          sessionUpdate: "tool_call_content_chunk",
+          toolCallId: `${child}:call_1`,
+          content: { type: "content", content: { type: "text", text: "chunk" } },
+        },
+      }),
+    ).toBe(true);
+
+    for (const toolCallId of [
+      `${root}:call_1`,
+      `${root.toUpperCase()}:call_1`,
+      "call_1",
+      "trajectory:4",
+      `${child}:`,
+      `${child}:   `,
+    ]) {
+      expect(
+        isAntigravityForwardedChildToolUpdate({
+          sessionId: root,
+          update: { sessionUpdate: "tool_call", toolCallId, title: "Run" },
+        }),
+      ).toBe(false);
+    }
+    expect(
+      isAntigravityForwardedChildToolUpdate({
+        sessionId: root,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "hello" },
+        },
+      }),
+    ).toBe(false);
+
+    const plans = makeAntigravityUpdateStepsPlans();
+    const childSteps: EffectAcpSchema.SessionNotification = {
+      sessionId: root,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: `${child}:steps_1`,
+        title: "Run update_steps",
+        kind: "other",
+        rawInput: { steps: [{ title: "Child step", status: "in_progress" }] },
+      },
+    };
+    expect(plans(childSteps)).toEqual(childSteps);
+
+    const boundary = createAntigravityPromptSteerBoundary();
+    expect(
+      boundary.onPermissionRequest?.({
+        request: {
+          sessionId: root,
+          toolCall: { toolCallId: `${child}:perm_1`, title: "Run cmd", kind: "execute" },
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+        },
+        hasPendingSteers: true,
+        hasCompletedPreSteerReply: true,
+        isKnownToolCall: false,
+      }),
+    ).toBe("none");
+    expect(
+      boundary.onSteerQueued({
+        previousPromptSettled: true,
+        hasPendingSteers: false,
+        hasAssistantReply: true,
+      }),
+    ).toBe("finalize_prior_reply");
   });
 });

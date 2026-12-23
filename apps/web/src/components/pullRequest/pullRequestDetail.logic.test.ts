@@ -173,6 +173,19 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
+  it("puts the later-listed event first at equal instants with different UTC offsets", () => {
+    const commit = TIMELINE_SOURCE.commits[0]!;
+    const events = buildPullRequestTimeline({
+      ...TIMELINE_SOURCE,
+      comments: [],
+      commits: [
+        { ...commit, oid: "a", committedDate: "2026-07-02T03:00:00+03:00" },
+        { ...commit, oid: "b", committedDate: "2026-07-02T00:00:00Z" },
+        { ...commit, oid: "c", committedDate: "2026-07-02T00:01:00Z" },
+      ],
+    });
+    expect(events.map((e) => e.id)).toEqual(["c", "b", "a", "created"]);
+  });
   it("groups conversation sections without crossing commits or PR updates", () => {
     const events = buildPullRequestTimeline({
       ...TIMELINE_SOURCE,
@@ -664,6 +677,31 @@ describe("adding a remark to the chat", () => {
     expect(sent).toContain("more characters of the review summary are omitted");
   });
 
+  it("keeps a flag or joined emoji at a long review summary's cut whole", () => {
+    const url = "https://github.com/pingdotgg/t3code/pull/42";
+    const after = [`Review: ${url}#pullrequestreview-9`, "This review posted no line comments."];
+    const room = 16_000 - after.join("\n\n").length - 200;
+    const kept = (emoji: string, before: number) => {
+      const body = `${"x".repeat(room - "octocat: ".length - before)}${emoji}${"x".repeat(100)}`;
+      const text = buildPullRequestCommentContext(
+        { ...pullRequest, url, reviewThreads: [], reviewThreadsTruncated: false },
+        {
+          kind: "comment",
+          comment: {
+            ...remark("r9", body),
+            kind: "review",
+            url: `${url}#pullrequestreview-9`,
+            reviewState: "COMMENTED",
+          },
+        },
+      )!.text;
+      return text.slice(0, text.indexOf("\n… "));
+    };
+
+    expect(kept("🇧🇩", 2).slice(-3)).toBe("xxx");
+    expect(kept("👨‍👩‍👧", 3).slice(-3)).toBe("xxx");
+  });
+
   it("drops a bot's bookkeeping so it cannot crowd the remark out of the bound", () => {
     const context = buildPullRequestCommentContext(pullRequest, {
       kind: "comment",
@@ -1084,7 +1122,7 @@ describe("samePullRequestReadExceptStamps", () => {
 });
 
 describe("shouldLoadPullRequestActivity", () => {
-  it.each(["guide", "checks"] as const)(
+  it.each(["guide", "checks", "artifacts"] as const)(
     "defers activity while viewing only the %s tab",
     (activeTab) => {
       expect(pullRequestTabUsesActivity(activeTab)).toBe(false);
@@ -1098,7 +1136,7 @@ describe("shouldLoadPullRequestActivity", () => {
   );
 
   it("loads activity for tabs that render comments, commits, or threads", () => {
-    for (const activeTab of ["summary", "timeline", "code"] as const) {
+    for (const activeTab of ["summary", "comments", "timeline", "code"] as const) {
       expect(pullRequestTabUsesActivity(activeTab)).toBe(true);
       expect(shouldLoadPullRequestActivity({ activeTab })).toBe(true);
     }
@@ -1277,5 +1315,47 @@ describe("pullRequestLinkSubject", () => {
       excerpt: "Logs Build failed",
     });
     expect(excerpt(`${"<div>".repeat(10_000)}deep`)).toMatchObject({ excerpt: "deep" });
+  });
+
+  it("keeps task list markers in a linked comment's excerpt, as the comment shows them", () => {
+    const url = "https://github.com/acme/app/pull/7#issuecomment-5";
+    const subject = pullRequestLinkSubject(url, {
+      comments: [
+        {
+          id: "c5",
+          kind: "issue-comment",
+          author: null,
+          body: "- [x] Ran the tests\n- [ ] Update the docs",
+          createdAt: "2026-12-01T00:00:00Z",
+          url,
+          path: null,
+          reviewState: null,
+        },
+      ],
+      reviewThreads: [],
+      commits: [],
+    });
+    expect(subject).toMatchObject({ excerpt: "[x] Ran the tests [ ] Update the docs" });
+  });
+
+  it("does not let a task list tick decide an excerpt's direction", () => {
+    const url = "https://github.com/acme/app/pull/7#issuecomment-6";
+    const subject = pullRequestLinkSubject(url, {
+      comments: [
+        {
+          id: "c6",
+          kind: "issue-comment",
+          author: null,
+          body: "- [x] مراجعة",
+          createdAt: "2026-12-01T00:00:00Z",
+          url,
+          path: null,
+          reviewState: null,
+        },
+      ],
+      reviewThreads: [],
+      commits: [],
+    });
+    expect(subject).toMatchObject({ excerpt: "[x] مراجعة", direction: "rtl" });
   });
 });

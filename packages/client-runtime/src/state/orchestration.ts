@@ -9,8 +9,13 @@ import {
   type OrchestrationV2GetTurnItemInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
+import * as Request from "effect/Request";
+import * as RequestResolver from "effect/RequestResolver";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { HttpClient } from "effect/http";
 import { Atom } from "effect/reactivity";
@@ -33,9 +38,104 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ManagedRelayDpopSigner from "../relay/managedRelay.ts";
-import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
+import { yieldToHostTimer } from "../platform/hostYield.ts";
+import {
+  currentSession,
+  EnvironmentRpcUnavailableError,
+  request,
+  requestInSession,
+} from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import type { EnvironmentShellState } from "./shell.ts";
-import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
+import {
+  fetchEnvironmentThreadContext,
+  fetchEnvironmentThreadTranscript,
+} from "./threadTranscriptHttp.ts";
+
+function threadRead<A, E, R>(
+  fetch: (input: Parameters<typeof fetchEnvironmentThreadTranscript>[0]) => Effect.Effect<A, E, R>,
+) {
+  return Effect.fn("orchestration.execute")(function* (input: { readonly threadId: ThreadId }) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+    if (Option.isNone(prepared)) {
+      return yield* new EnvironmentRpcUnavailableError({
+        environmentId: supervisor.target.environmentId,
+        ...translatableMessage(msg("The source environment is not connected.")),
+      });
+    }
+    return yield* fetch({
+      prepared: prepared.value,
+      threadId: input.threadId,
+      signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
+      remoteAuthorization: yield* Effect.serviceOption(
+        RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+      ),
+    });
+  });
+}
+
+const loadThreadLinkMetadata = Effect.fn("orchestration.loadThreadLinkMetadata")(function* (
+  session: RpcSession,
+  threadIds: ReadonlyArray<ThreadId>,
+) {
+  const config = yield* session.initialConfig;
+  if (config.threadLinkMetadata === true) {
+    return yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata, {
+      threadIds,
+    });
+  }
+  const titles = yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.getThreadTitles, {
+    threadIds,
+  });
+  return Object.fromEntries(
+    Object.entries(titles).map(([id, title]) => [
+      id,
+      { title, projectId: null } satisfies OrchestrationV2ThreadLinkMetadata,
+    ]),
+  );
+});
+
+class ThreadLinkRequest extends Request.Class<
+  {
+    threadIds: ReadonlyArray<ThreadId>;
+    session: RpcSession;
+    supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+  },
+  Effect.Success<ReturnType<typeof loadThreadLinkMetadata>>,
+  Effect.Error<ReturnType<typeof loadThreadLinkMetadata>>
+> {}
+
+// Each thread link and each row that names a thread looks up its own thread. Lookups made in one
+// render share a request, so their answers arrive together: a phone parses a message with many
+// links again once instead of once per link.
+const threadLinkResolver = RequestResolver.makeWith<ThreadLinkRequest>({
+  batchKey: ({ request }) => request.session,
+  // A reconnect starts the lookups over several microtasks. A timer waits for all of them.
+  delay: yieldToHostTimer,
+  collectWhile: () => true,
+  runAll: Effect.fnUntraced(function* (entries) {
+    const { session, supervisor } = entries[0].request;
+    const threadIds = [...new Set(entries.flatMap(({ request }) => request.threadIds))];
+    const metadata = yield* loadThreadLinkMetadata(session, threadIds).pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+    );
+    for (const entry of entries) {
+      entry.completeUnsafe(Exit.succeed(Struct.pick(metadata, entry.request.threadIds)));
+    }
+  }),
+});
+
+const lookUpThreads = Effect.fn("orchestration.lookUpThreads")(function* (input: {
+  readonly threadIds: ReadonlyArray<ThreadId>;
+}) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const session = yield* currentSession();
+  return yield* Effect.request(
+    new ThreadLinkRequest({ ...input, session, supervisor }),
+    threadLinkResolver,
+  );
+});
 
 export function createOrchestrationEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -84,66 +184,33 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     });
   };
   return {
-    threadTitles: createEnvironmentRpcQueryAtomFamily(runtime, {
+    threadTitles: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-titles",
-      tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
       staleTimeMs: 0,
       idleTtlMs: 0,
       // Deleting a thread the shell already left out keeps these ids, so the query would not rerun.
       // A removal can also be an archive, so it only prompts a re-check.
       refreshTrigger: refreshThreadLookup,
+      execute: (input: { readonly threadIds: ReadonlyArray<ThreadId> }) =>
+        Effect.map(
+          lookUpThreads(input),
+          Record.map(({ title }) => title),
+        ),
     }),
     threadLinkMetadata: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-link-metadata",
       staleTimeMs: 0,
       idleTtlMs: 0,
       refreshTrigger: refreshThreadLookup,
-      execute: Effect.fn("orchestration.threadLinkMetadata")(function* (input: {
-        readonly threadIds: ReadonlyArray<ThreadId>;
-      }) {
-        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        const session = yield* SubscriptionRef.get(supervisor.session);
-        if (Option.isNone(session)) {
-          return yield* new EnvironmentRpcUnavailableError({
-            environmentId: supervisor.target.environmentId,
-            ...translatableMessage(msg("The environment has no session.")),
-          });
-        }
-        const config = yield* session.value.initialConfig;
-        if (config.threadLinkMetadata === true) {
-          return yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata, input);
-        }
-        const titles = yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, input);
-        return Object.fromEntries(
-          Object.entries(titles).map(([id, title]) => [
-            id,
-            { title, projectId: null } satisfies OrchestrationV2ThreadLinkMetadata,
-          ]),
-        );
-      }),
+      execute: lookUpThreads,
     }),
     threadTranscript: createEnvironmentCommand(runtime, {
       label: "environment-data:orchestration:thread-transcript",
-      execute: Effect.fn("orchestration.execute")(function* (input: {
-        readonly threadId: ThreadId;
-      }) {
-        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
-        if (Option.isNone(prepared)) {
-          return yield* new EnvironmentRpcUnavailableError({
-            environmentId: supervisor.target.environmentId,
-            ...translatableMessage(msg("The source environment is not connected.")),
-          });
-        }
-        return yield* fetchEnvironmentThreadTranscript({
-          prepared: prepared.value,
-          threadId: input.threadId,
-          signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
-          remoteAuthorization: yield* Effect.serviceOption(
-            RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
-          ),
-        });
-      }),
+      execute: threadRead(fetchEnvironmentThreadTranscript),
+    }),
+    threadContext: createEnvironmentCommand(runtime, {
+      label: "environment-data:orchestration:thread-context",
+      execute: threadRead(fetchEnvironmentThreadContext),
     }),
     v2: {
       dispatchCommand: createEnvironmentRpcCommand(runtime, {
@@ -192,6 +259,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       tag: ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
       staleTimeMs: 300_000,
       idleTtlMs: 300_000,
+    }),
+    // A pending approval's command never changes; the TTL keeps an answer while its card is scrolled away.
+    approvalSummary: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:approval-summary",
+      tag: ORCHESTRATION_V2_WS_METHODS.summarizeApproval,
+      staleTimeMs: Number.POSITIVE_INFINITY,
+      idleTtlMs: 60_000,
     }),
     // Mounted only while a subagent inspector is open; running children change between opens.
     nativeChildWork: createEnvironmentRpcQueryAtomFamily(runtime, {

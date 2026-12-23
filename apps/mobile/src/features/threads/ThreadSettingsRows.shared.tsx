@@ -78,6 +78,7 @@ export function ModelRowContent(
                 brandIcon={props.option.providerBrandIcon}
                 displayName={badge.displayName}
                 accentColor={badge.accentColor}
+                badgeText={badge.initials}
                 showBadge
                 surfaceClassName={props.selected ? "border-grouped-card" : "border-screen"}
                 size={20}

@@ -15,12 +15,15 @@ import {
   findStepFromShortcut,
   formatShortcutLabel,
   isRichTextBoldShortcut,
+  isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
+  isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
   shouldShowThreadJumpHintsForModifiers,
+  shortcutContextForCommand,
   shortcutLabelForCommand,
   terminalNavigationShortcutData,
   type ShortcutEventLike,
@@ -117,7 +120,7 @@ it("resolves shifted project search and limits shifted panel navigation to panel
   }
 });
 
-it("resolves sidebar focus, project navigation, folder toggle, and show-more shortcuts outside terminals", () => {
+it("keeps project movement available from a terminal without taking the other sidebar shortcuts", () => {
   for (const [key, command] of [
     ["s", "sidebar.focus"],
     ["ArrowUp", "sidebar.previousProject"],
@@ -135,12 +138,12 @@ it("resolves sidebar focus, project navigation, folder toggle, and show-more sho
         platform: "MacIntel",
         context: { terminalFocus: true },
       }),
-      null,
+      key === "ArrowUp" || key === "ArrowDown" ? command : null,
     );
   }
 });
 
-it("deletes threads only with the shifted shortcut outside terminals and the right panel", () => {
+it("deletes threads with shifted Backspace outside terminals, including in the right panel", () => {
   const chord = event({ key: "Backspace", metaKey: true, shiftKey: true });
   for (const context of [{}, { terminalFocus: true }, { rightPanelFocus: true }]) {
     assert.equal(
@@ -148,7 +151,7 @@ it("deletes threads only with the shifted shortcut outside terminals and the rig
         platform: "MacIntel",
         context,
       }),
-      Object.keys(context).length === 0 ? "thread.delete" : null,
+      "terminalFocus" in context ? null : "thread.delete",
     );
   }
   assert.equal(
@@ -395,6 +398,30 @@ describe("split/new/close terminal shortcuts", () => {
       }),
     );
   });
+
+  it("labels a context-only binding in the context its own rule requires", () => {
+    const label = (
+      command: KeybindingCommand,
+      platform: string,
+      composerRequiresModifier = false,
+    ) =>
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, {
+        platform,
+        context: shortcutContextForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, {
+          platform,
+          context: { composerRequiresModifier },
+        }),
+      });
+    assert.isNull(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "terminal.split", "Linux"));
+    assert.strictEqual(label("terminal.split", "Linux"), "Ctrl+D");
+    assert.strictEqual(label("diff.toggle", "Linux"), "Ctrl+D");
+    assert.strictEqual(label("terminal.previous", "Linux"), "Ctrl+Alt+[");
+    assert.strictEqual(label("terminal.previous", "MacIntel"), "\u21e7\u2318[");
+    assert.strictEqual(label("usage.period.month", "MacIntel"), "\u2325\u23183");
+    assert.strictEqual(label("composer.sendAlternate", "Linux", true), "Ctrl+Shift+Enter");
+    // Platform identifiers keep their real values: web never gets the desktop-only jumps.
+    assert.isNull(label("thread.jump.1", "Linux"));
+  });
 });
 
 describe("thread navigation helpers", () => {
@@ -638,6 +665,29 @@ describe("resolveShortcutCommand", () => {
     assert.equal(resolve("KeyE", ">"), "composer.increaseEffort");
   });
 
+  it("keeps the right-panel bracket directions distinct when macOS reports the US shifted glyph for a JIS key", () => {
+    const keyboardLayoutMap = new Map([
+      ["BracketLeft", "@"],
+      ["BracketRight", "["],
+      ["Backslash", "]"],
+    ]);
+    for (const [key, code, command] of [
+      ["}", "BracketRight", "sideChat.previous"],
+      ["|", "Backslash", "sideChat.next"],
+      ["［", "BracketRight", "sideChat.previous"],
+      ["］", "Backslash", "sideChat.next"],
+    ] as const) {
+      assert.strictEqual(
+        resolveShortcutCommand(
+          event({ key, code, metaKey: true, shiftKey: true }),
+          DEFAULT_RESOLVED_KEYBINDINGS,
+          { platform: "MacIntel", keyboardLayoutMap, context: { rightPanelFocus: true } },
+        ),
+        command,
+      );
+    }
+  });
+
   it("matches punctuation shortcuts by physical key across keyboard layouts", () => {
     const keybindings = compile([
       { shortcut: modShortcut("'", { shiftKey: true }), command: "diff.toggle" },
@@ -707,6 +757,13 @@ describe("isRichTextBoldShortcut", () => {
   });
 });
 
+describe("isRichTextFormattingShortcut", () => {
+  it("lets app commands claim Mod+Shift+B and Mod+Shift+I before Tiptap's Mod-B and Mod-I", () => {
+    assert.isTrue(isRichTextFormattingShortcut(event({ key: "B", metaKey: true, shiftKey: true })));
+    assert.isTrue(isRichTextFormattingShortcut(event({ key: "I", ctrlKey: true, shiftKey: true })));
+  });
+});
+
 describe("isSidebarToggleShortcut", () => {
   it("leaves Ctrl+B to a focused terminal, where it is the tmux prefix", () => {
     const ctrlB = event({ key: "b", ctrlKey: true });
@@ -749,7 +806,7 @@ describe("composer and pull request shortcuts", () => {
         platform: "Linux",
         context: { rightPanelFocus: true },
       }),
-      null,
+      "thread.delete",
     );
     assert.strictEqual(
       resolveShortcutCommand(
@@ -936,5 +993,16 @@ describe("findStepFromShortcut", () => {
     assert.isNull(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "MacIntel"));
     assert.strictEqual(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "Win32"), 1);
     assert.isNull(findStepFromShortcut(event({ key: "g", metaKey: true }), "Win32"));
+  });
+});
+
+describe("isTerminalFindShortcut", () => {
+  it("opens with Ctrl+Shift+F at the F key on a non-Latin layout", () => {
+    assert.isTrue(
+      isTerminalFindShortcut(
+        event({ key: "А", code: "KeyF", ctrlKey: true, shiftKey: true }),
+        "Linux x86_64",
+      ),
+    );
   });
 });

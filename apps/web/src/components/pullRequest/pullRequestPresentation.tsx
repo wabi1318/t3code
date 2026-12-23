@@ -22,10 +22,10 @@ import {
   UserRoundIcon,
   UserRoundXIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
+import { mSource, msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Children, type CSSProperties, isValidElement, type ReactNode, useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -130,7 +130,7 @@ export function resolvePullRequestState(
     readonly state: PullRequestState;
     readonly isDraft: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): PullRequestStatePresentation {
   const key = input.state === "open" && input.isDraft ? "draft" : input.state;
   const presentation = PULL_REQUEST_STATE_PRESENTATION[key];
@@ -278,7 +278,7 @@ function isWorkflowApprovalCheck(check: Pick<PullRequestCheck, "status" | "url">
 
 export function pullRequestCheckStatusLabel(
   check: Pick<PullRequestCheck, "status" | "url">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return isWorkflowApprovalCheck(check)
     ? resolve(msg("Awaiting approval"))
@@ -318,7 +318,7 @@ const CHECKS_STATE_PRESENTATION = {
 
 export function pullRequestChecksStatePresentation(
   state: PullRequestChecksState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const presentation = CHECKS_STATE_PRESENTATION[state];
   return { ...presentation, label: resolve(presentation.label) };
@@ -342,10 +342,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Approved earlier changes`,
     Icon: CircleCheckIcon,
     toneClassName: "text-emerald-600 dark:text-emerald-300/90",
-    ringClassName: "ring-2 ring-emerald-500 dark:ring-emerald-400",
-    staleRingClassName:
-      "ring-2 ring-[color-mix(in_srgb,var(--color-emerald-500)_35%,var(--background))] dark:ring-[color-mix(in_srgb,var(--color-emerald-400)_35%,var(--background))]",
-    fillClassName: "fill-emerald-500 dark:fill-emerald-400",
     badgeVariant: "success",
   },
   "changes-requested": {
@@ -356,9 +352,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Changes requested earlier changes`,
     Icon: CircleXIcon,
     toneClassName: "text-destructive",
-    ringClassName: "ring-2 ring-destructive",
-    staleRingClassName: "ring-2 ring-[color-mix(in_srgb,var(--destructive)_35%,var(--background))]",
-    fillClassName: "fill-destructive",
     badgeVariant: "error",
   },
   dismissed: {
@@ -368,10 +361,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     })`Review dismissed earlier changes`,
     Icon: CircleDashedIcon,
     toneClassName: "text-muted-foreground/70",
-    ringClassName: "ring-2 ring-muted-foreground/60",
-    staleRingClassName:
-      "ring-2 ring-[color-mix(in_srgb,var(--contrast-muted-foreground)_30%,var(--background))]",
-    fillClassName: "fill-muted-foreground",
     badgeVariant: "outline",
   },
 } as const satisfies Record<
@@ -381,9 +370,6 @@ const REVIEW_OUTCOME_PRESENTATION = {
     staleLabel: string | Msg;
     Icon: typeof CircleCheckIcon;
     toneClassName: string;
-    ringClassName: string;
-    staleRingClassName: string;
-    fillClassName: string;
     badgeVariant: "success" | "error" | "outline";
   }
 >;
@@ -392,18 +378,9 @@ export function pullRequestReviewOutcomeToneClassName(outcome: PullRequestReview
   return REVIEW_OUTCOME_PRESENTATION[outcome].toneClassName;
 }
 
-// Mix rings with the background to prevent avatars showing through their overlap.
-export function pullRequestReviewOutcomeRingClassName(
-  outcome: PullRequestReviewOutcome,
-  stale = false,
-): string {
-  const presentation = REVIEW_OUTCOME_PRESENTATION[outcome];
-  return stale ? presentation.staleRingClassName : presentation.ringClassName;
-}
-
 export function pullRequestReviewOutcomeStaleLabel(
   outcome: PullRequestReviewOutcome,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(REVIEW_OUTCOME_PRESENTATION[outcome].staleLabel);
 }
@@ -424,31 +401,9 @@ export function PullRequestReviewOutcomeIcon({
   );
 }
 
-// Ring color alone blends into colorful bot avatars; the glyph gives each verdict a shape.
-export function PullRequestReviewOutcomeAvatarBadge({
-  outcome,
-  stale = false,
-}: {
-  outcome: PullRequestReviewOutcome;
-  stale?: boolean;
-}) {
-  const presentation = REVIEW_OUTCOME_PRESENTATION[outcome];
-  return (
-    <presentation.Icon
-      aria-hidden
-      strokeWidth={3}
-      className={cn(
-        "absolute -right-1 -bottom-1 size-3 text-background",
-        presentation.fillClassName,
-        stale && "opacity-50",
-      )}
-    />
-  );
-}
-
 export function pullRequestReviewOutcomeLabel(
   outcome: PullRequestReviewOutcome,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(REVIEW_OUTCOME_PRESENTATION[outcome].label);
 }
@@ -568,10 +523,12 @@ export function PullRequestActorLabel({
 }
 
 export function PullRequestDiffStat({
+  formatCount = formatDiffCount,
   additions,
   deletions,
   className,
 }: {
+  formatCount?: typeof formatDiffCount;
   additions: number;
   deletions: number;
   className?: string;
@@ -587,10 +544,10 @@ export function PullRequestDiffStat({
       className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}
     >
       <span aria-hidden="true" className="text-diff-addition-foreground">
-        +{formatDiffCount(additions)}
+        +{formatCount(additions)}
       </span>
       <span aria-hidden="true" className="text-diff-deletion">
-        -{formatDiffCount(deletions)}
+        -{formatCount(deletions)}
       </span>
     </span>
   );
@@ -631,7 +588,7 @@ export function PullRequestMetaLine({
 /** The short label beside the checks icon; null when every check passed. */
 export function pullRequestChecksCountLabel(
   checks: ReadonlyArray<PullRequestCheck>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const count = (statuses: ReadonlyArray<PullRequestCheckStatus>) =>
     checks.filter((check) => statuses.includes(check.status)).length;
@@ -676,7 +633,7 @@ export function pullRequestChecksCountLabel(
 
 export function summarizePullRequestChecks(
   checks: ReadonlyArray<PullRequestCheck>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (checks.length === 0) return resolve(msg("No checks reported"));
   const actionRequired = checks.filter((check) => check.status === "action-required");

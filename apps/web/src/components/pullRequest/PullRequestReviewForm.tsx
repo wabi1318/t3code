@@ -1,10 +1,8 @@
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId, PullRequestRef, PullRequestReviewVerdict } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon, XCircleIcon } from "lucide-react";
-import { msg, useGT, useMessages, type Msg } from "gt-react";
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
-
-import { m } from "~/i18n/messages";
+import { getMessages, msg, useGT, useMessages, type Msg } from "gt-react";
+import { useEffect, type ReactNode, type RefObject } from "react";
 
 import {
   TextFieldDictationCover,
@@ -31,28 +29,28 @@ import {
 
 import { ApprovalNote } from "./pullRequestPresentation";
 
-const VERDICTS: ReadonlyArray<{
+export const VERDICTS: ReadonlyArray<{
   readonly value: PullRequestReviewVerdict;
   readonly label: string | Msg;
-  readonly sent: () => string;
+  readonly sent: () => string | Msg;
   readonly icon: ReactNode;
 }> = [
   {
     value: "comment",
     label: msg({ context: "review verdict" })`Comment`,
-    sent: () => m(msg("Review submitted")),
+    sent: () => msg("Review submitted"),
     icon: <MessageSquareIcon className="size-3" />,
   },
   {
     value: "approve",
     label: msg({ context: "review verdict" })`Approve`,
-    sent: () => m(msg("Review submitted")),
+    sent: () => msg("Review submitted"),
     icon: <CheckIcon className="size-3" />,
   },
   {
     value: "request-changes",
     label: msg("Request changes"),
-    sent: () => m(msg("Changes requested")),
+    sent: () => msg("Changes requested"),
     icon: <XCircleIcon className="size-3" />,
   },
 ];
@@ -65,6 +63,8 @@ export function PullRequestReviewForm({
   completionScope,
   verdicts,
   approvalAdvisory,
+  requestedVerdict,
+  onVerdictChange,
   requestChangesSummaryRequired,
   textareaRef,
   pending,
@@ -81,6 +81,8 @@ export function PullRequestReviewForm({
   completionScope: PullRequestCompletionScope | null;
   verdicts: ReadonlyArray<PullRequestReviewVerdict>;
   approvalAdvisory: boolean;
+  requestedVerdict: PullRequestReviewVerdict;
+  onVerdictChange: (verdict: PullRequestReviewVerdict) => void;
   requestChangesSummaryRequired: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   pending: boolean;
@@ -90,7 +92,6 @@ export function PullRequestReviewForm({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const [requestedVerdict, setRequestedVerdict] = useState<PullRequestReviewVerdict>("comment");
   const comments = usePendingReviewComments(reference);
   const reviewKey = pullRequestReviewKey(reference);
   const body = usePullRequestReviewStore((store) => store.summaries[reviewKey] ?? "");
@@ -135,13 +136,14 @@ export function PullRequestReviewForm({
       },
     });
     onPendingChange(false);
+    const messages = await getMessages();
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: m(msg("The review could not be submitted")),
+        title: messages(msg("The review could not be submitted")),
         description: readableFailure(
           squashAtomCommandFailure(result),
-          m(msg("The host refused the review. Your draft is still here to try again.")),
+          messages(msg("The host refused the review. Your draft is still here to try again.")),
         ),
       });
       onRefused();
@@ -153,7 +155,7 @@ export function PullRequestReviewForm({
       submittedComments.map((comment) => comment.id),
     );
     clearSummary(reviewKey, submittedBody);
-    toastManager.add({ type: "success", title: verdict.sent() });
+    toastManager.add({ type: "success", title: messages(verdict.sent()) });
     onSubmitted();
   };
 
@@ -206,7 +208,7 @@ export function PullRequestReviewForm({
             value={selectedVerdict?.value ?? null}
             disabled={pending}
             onValueChange={(value) => {
-              if (value !== null) setRequestedVerdict(value);
+              if (value !== null) onVerdictChange(value);
             }}
           >
             <SelectTrigger size="xs" className="w-auto min-w-0" aria-label={gt`Review verdict`}>

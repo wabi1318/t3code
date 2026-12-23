@@ -287,7 +287,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       addedKey: "mod+shift+d",
       command: "thread.delete",
       when: "!terminalFocus && !rightPanelFocus",
-      addedWhen: "!terminalFocus && !rightPanelFocus",
+      addedWhen: "!terminalFocus",
+      migratedWhen: "!terminalFocus",
     },
   ] as const)(
     "adds a late default to $command once",
@@ -318,6 +319,9 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const service = yield* Keybindings.Keybindings;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+alt+p", command: "sidebar.searchProjects", when: "!terminalFocus" },
+        { key: "mod+alt+arrowup", command: "sidebar.previousProject", when: "!terminalFocus" },
+        { key: "mod+alt+arrowdown", command: "sidebar.nextProject", when: "!terminalFocus" },
+        { key: "mod+alt+j", command: "sidebar.nextProject", when: "editableFocus" },
         { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
         {
           key: "mod+arrowleft",
@@ -327,6 +331,12 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         { key: "mod+shift+arrowright", command: "sideChat.next", when: "rightPanelFocus" },
         { key: "mod+alt+9", command: "sideChat.next" },
         { key: "mod+shift+d", command: "composer.dictation", when: "!terminalFocus" },
+        ...["mod+shift+d", "mod+shift+backspace"].map((key) => ({
+          key,
+          command: "thread.delete" as const,
+          when: "!terminalFocus && !rightPanelFocus",
+        })),
+        { key: "mod+alt+backspace", command: "thread.delete", when: "!editableFocus" },
         { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
         { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
       ]);
@@ -335,6 +345,16 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepStrictEqual(
         rules.filter((r) => r.command === "sidebar.searchProjects"),
         [{ key: "mod+shift+p", command: "sidebar.searchProjects", when: "!terminalFocus" }],
+      );
+      assert.deepStrictEqual(
+        rules.filter(
+          (r) => r.command === "sidebar.previousProject" || r.command === "sidebar.nextProject",
+        ),
+        [
+          { key: "mod+alt+arrowup", command: "sidebar.previousProject" },
+          { key: "mod+alt+arrowdown", command: "sidebar.nextProject" },
+          { key: "mod+alt+j", command: "sidebar.nextProject", when: "editableFocus" },
+        ],
       );
       assert.deepStrictEqual(
         rules.filter((r) => r.command === "thread.pin"),
@@ -373,8 +393,54 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         rules.filter((r) => r.command === "composer.dictation"),
         [{ key: "mod+alt+d", command: "composer.dictation", when: "!terminalFocus" }],
       );
+      assert.deepStrictEqual(
+        rules.filter((r) => r.command === "thread.delete"),
+        [
+          { key: "mod+shift+d", command: "thread.delete", when: "!terminalFocus" },
+          { key: "mod+shift+backspace", command: "thread.delete", when: "!terminalFocus" },
+          { key: "mod+alt+backspace", command: "thread.delete", when: "!editableFocus" },
+        ],
+      );
       yield* service.syncDefaultKeybindingsOnStartup;
       assert.deepStrictEqual(yield* readKeybindingsConfig(keybindingsConfigPath), rules);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
+  it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const recent = { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" } as const;
+      const custom = { key: "ctrl+j", command: "thread.recent.next" } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+]", command: "thread.next" },
+        { key: "mod+shift+[", command: "thread.previous" },
+        recent,
+        { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+        custom,
+      ]);
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepEqual(
+        persisted.filter((rule) => rule.key.endsWith("+tab")),
+        [
+          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+        ],
+      );
+      assert.deepEqual(
+        persisted.filter((rule) => rule.command === "thread.recent.next"),
+        [custom],
+      );
+
+      // A user can opt back into recent threads after upgrading.
+      yield* keybindings.upsertKeybindingRule({
+        ...recent,
+        replace: { ...recent, command: "thread.next" },
+      });
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), recent);
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
@@ -410,10 +476,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     });
 
     return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      yield* writeKeybindingsConfig(keybindingsConfigPath, [
-        { key: "mod+j", command: "script.custom-action.run" },
-      ]);
+      const custom = { key: "mod+j", command: "script.custom-action.run", note: "mine" };
+      yield* fs.writeFileString(keybindingsConfigPath, JSON.stringify([custom]));
 
       const keybindings = yield* Keybindings.Keybindings;
       yield* keybindings.syncDefaultKeybindingsOnStartup;
@@ -421,6 +487,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.isFalse(persisted.some((entry) => entry.command === "terminal.toggle"));
       assert.isTrue(persisted.some((entry) => entry.command === "script.custom-action.run"));
+      assert.deepEqual(JSON.parse(yield* fs.readFileString(keybindingsConfigPath)).at(-1), custom);
 
       assert.isTrue(
         messages.some((message) =>
@@ -618,7 +685,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       yield* fs.writeFileString(
         keybindingsConfigPath,
         JSON.stringify([
-          { key: "mod+r", command: "script.run-tests.run" },
+          { key: "mod+r", command: "script.run-tests.run", note: "mine" },
           futureCommand,
           badShortcut,
         ]),
@@ -632,7 +699,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       });
       assert.equal(saved.issues.length, 2);
       assert.deepEqual(yield* persisted, [
-        { key: "mod+r", command: "script.run-tests.run" },
+        { key: "mod+r", command: "script.run-tests.run", note: "mine" },
         futureCommand,
         badShortcut,
         { key: "mod+shift+r", command: "script.run-tests.run" },

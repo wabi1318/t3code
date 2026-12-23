@@ -1,4 +1,3 @@
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -14,7 +13,7 @@ import {
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -73,10 +72,12 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "sideChat.previous",
   "sideChat.next",
   "sidebar.toggle",
+  "sidebar.previousProject",
+  "sidebar.nextProject",
   "rightPanel.toggle",
+  "rightPanel.toggleMaximized",
   "rightPanel.new",
   "rightPanel.close",
-  "rightPanel.toggleMaximized",
   "thread.copyReference",
   "preview.focusUrl",
   "preview.zoomIn",
@@ -121,6 +122,7 @@ const familyRow = (families: OwnerFamilies, ref: ScopedThreadRef) =>
   families.get(scopedThreadKey(ref))?.threads.find((row) => row.id === ref.threadId) ?? null;
 
 export function ReopenClosedViewShortcut() {
+  const m = useMessages();
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
@@ -417,10 +419,10 @@ export function ReopenClosedViewShortcut() {
     if (!preview) return;
     const options = {
       context: {
-        rightPanelOpen: true,
-        rightPanelFocus: true,
         previewFocus: true,
         previewOpen: true,
+        rightPanelOpen: true,
+        rightPanelFocus: true,
         terminalFocus: false,
         terminalOpen,
         editableFocus: false,

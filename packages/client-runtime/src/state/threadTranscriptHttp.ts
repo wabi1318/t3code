@@ -10,14 +10,33 @@ import {
   withOrchestrationProtocolHeader,
 } from "./environmentHttpAuth.ts";
 
-export const fetchEnvironmentThreadTranscript = Effect.fn(
-  "clientRuntime.state.fetchEnvironmentThreadTranscript",
-)(function* (input: {
+type ThreadRequest = {
   readonly prepared: PreparedConnection;
   readonly threadId: ThreadId;
   readonly signer: Option.Option<ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<RemoteEnvironmentAuthorization["Service"]>;
-}) {
+};
+
+export const fetchEnvironmentThreadContext = Effect.fn(
+  "clientRuntime.state.fetchEnvironmentThreadContext",
+)(function* (input: ThreadRequest) {
+  return yield* executeAuthenticatedEnvironmentHttpRequest({
+    ...input,
+    group: "orchestration",
+    method: "GET",
+    url: (urls) => urls.threadContext({ params: { threadId: input.threadId } }),
+    timeoutMs: 60_000,
+    request: ({ client, headers }) =>
+      client.threadContext({
+        params: { threadId: input.threadId },
+        headers: withOrchestrationProtocolHeader(headers),
+      }),
+  });
+});
+
+export const fetchEnvironmentThreadTranscript = Effect.fn(
+  "clientRuntime.state.fetchEnvironmentThreadTranscript",
+)(function* (input: ThreadRequest) {
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
     group: "orchestration",

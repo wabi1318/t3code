@@ -75,6 +75,29 @@ const US_MAC_OPTION_GLYPH_LETTERS: ReadonlyMap<string, string> = new Map([
   ["≈", "x"],
   ["¥", "y"],
   ["Ω", "z"],
+  // macOS US layout Option+Shift+letter glyphs (dead keys E, I, N, U reuse the entries above).
+  ["Å", "a"],
+  ["ı", "b"],
+  ["Ç", "c"],
+  ["Î", "d"],
+  ["Ï", "f"],
+  ["˝", "g"],
+  ["Ó", "h"],
+  ["Ô", "j"],
+  ["\uf8ff", "k"],
+  ["Ò", "l"],
+  ["Â", "m"],
+  ["Ø", "o"],
+  ["∏", "p"],
+  ["Œ", "q"],
+  ["‰", "r"],
+  ["Í", "s"],
+  ["ˇ", "t"],
+  ["◊", "v"],
+  ["„", "w"],
+  ["˛", "x"],
+  ["Á", "y"],
+  ["¸", "z"],
 ]);
 
 export function isMacPlatform(platform: string): boolean {
@@ -92,6 +115,10 @@ const BRACKET_LAYOUT_KEYS: Readonly<Record<string, "[" | "]">> = {
   "]": "]",
   "{": "[",
   "}": "]",
+  "［": "[",
+  "］": "]",
+  "｛": "[",
+  "｝": "]",
   "「": "[",
   "」": "]",
   "『": "[",
@@ -133,6 +160,11 @@ export function shortcutKeyFromEvent(
   if (isZoomPlus && !event.code?.startsWith("Digit")) return layoutKey;
   const bracketKey = resolveBracketLayoutKey(event);
   if (bracketKey !== null) return bracketKey;
+  // XKB's Control transform maps Ctrl+KP_2 to NUL on Wayland, so Electron reports "Unidentified".
+  // NumLock-off numpad keys report End, ArrowDown, etc. and keep those names.
+  const numpadDigit =
+    event.key === "Unidentified" ? event.code?.match(/^Numpad([0-9])$/)?.[1] : undefined;
+  if (numpadDigit) return numpadDigit;
   const physicalKey = event.code ? EVENT_CODE_SHORTCUT_KEYS[event.code] : undefined;
   return physicalKey ?? layoutKey;
 }
@@ -171,6 +203,17 @@ export function ctrlShiftPunctuationKey(event: ShortcutEventLike) {
   return event.key === "<" ? "," : event.key === ">" ? "." : undefined;
 }
 
+// Symbols that Latin layouts (Dvorak, AZERTY) type on a letter key while the letter itself sits
+// elsewhere, so Dvorak's "," on KeyW is Cmd+, not Cmd+W. Non-Latin layouts (Hebrew "'" on KeyW)
+// have no other way to reach the letter and keep the physical fallback.
+const LATIN_LAYOUT_LETTER_KEY_SYMBOLS: ReadonlyMap<string, string> = new Map([
+  ["KeyQ", "'"],
+  ["KeyW", ","],
+  ["KeyE", "."],
+  ["KeyZ", ";"],
+  ["KeyM", ","],
+]);
+
 export function resolveEventKeys(
   event: ShortcutEventLike,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
@@ -190,7 +233,10 @@ export function resolveEventKeys(
     return keys;
   }
   // Named keys (a Neo/Bone navigation layer's arrows on letter keys) keep their own name.
-  const typesCharacter = event.key.length === 1 || event.key === "Dead";
+  const typesCharacter =
+    (event.key.length === 1 &&
+      LATIN_LAYOUT_LETTER_KEY_SYMBOLS.get(event.code ?? "") !== layoutKey) ||
+    event.key === "Dead";
   const letterCode = typesCharacter ? event.code?.match(/^Key([A-Z])$/)?.[1] : undefined;
   const shortcutKey = shortcutKeyFromEvent(event, keyboardLayoutMap);
   if (letterCode && !/^[a-z]$/.test(shortcutKey)) {
@@ -232,14 +278,26 @@ export function createKeybindingShortcutMatcher(
   allowDottedIFallback = true,
 ): KeybindingShortcutMatcher {
   const isMac = isMacPlatform(platform);
-  const letterKey = duplicateSymbolLetterKey(event, keyboardLayoutMap);
+  // Command+Shift can report the US glyph even when macOS's JIS layout puts brackets on other keys.
+  const jisBracket =
+    isMac &&
+    event.metaKey &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    (event.code === "BracketRight" || event.code === "Backslash") &&
+    keyboardLayoutMap?.get("BracketRight") === "[" &&
+    keyboardLayoutMap.get("Backslash") === "]"
+      ? keyboardLayoutMap.get(event.code)
+      : undefined;
+  const layoutKey = jisBracket ?? duplicateSymbolLetterKey(event, keyboardLayoutMap);
   const keys =
     !isMac &&
     event.getModifierState?.("AltGraph") &&
     ((!event.ctrlKey && !event.altKey) || !/^[a-z0-9]$/i.test(event.key))
       ? new Set<string>()
-      : letterKey
-        ? new Set([letterKey])
+      : layoutKey
+        ? new Set([layoutKey])
         : resolveEventKeys(
             event,
             isMac && event.altKey ? keyboardLayoutMap : undefined,
