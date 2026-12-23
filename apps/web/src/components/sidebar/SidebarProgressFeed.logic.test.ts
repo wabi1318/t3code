@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  MAX_SIDEBAR_PROGRESS_FEED_ITEMS,
+  MAX_SIDEBAR_PROGRESS_FEED_STEPS,
   parseSidebarProgressFeed,
   resolveSidebarProgressFeedUrl,
 } from "./SidebarProgressFeed.logic";
@@ -121,6 +123,40 @@ describe("sidebar progress feed", () => {
     expect(parseSidebarProgressFeed({ steps: "Inspect", items: [] })).toBeNull();
     expect(parseSidebarProgressFeed({ steps, items: {} })).toBeNull();
     expect(parseSidebarProgressFeed({ steps })).toBeNull();
+    expect(
+      parseSidebarProgressFeed({
+        steps: Array.from({ length: MAX_SIDEBAR_PROGRESS_FEED_STEPS + 1 }, (_, index) =>
+          String(index),
+        ),
+        items: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the first item for each id", () => {
+    const feed = parseSidebarProgressFeed({
+      steps,
+      items: [
+        item({ id: "duplicate", title: "first", state: "working" }),
+        item({ id: "duplicate", title: "second", state: "done" }),
+        item({ id: "kept", title: "kept", state: "you" }),
+      ],
+    });
+    expect(feed?.items.map((entry) => entry.id)).toEqual(["kept", "duplicate"]);
+    expect(feed?.items.find((entry) => entry.id === "duplicate")?.title).toBe("first");
+  });
+
+  it("caps items and keeps higher-priority states", () => {
+    const items = [
+      ...Array.from({ length: MAX_SIDEBAR_PROGRESS_FEED_ITEMS }, (_, index) =>
+        item({ id: `done-${index}`, state: "done" }),
+      ),
+      item({ id: "stopped-last", state: "stopped" }),
+    ];
+    const feed = parseSidebarProgressFeed({ steps, items });
+    expect(feed?.items).toHaveLength(MAX_SIDEBAR_PROGRESS_FEED_ITEMS);
+    expect(feed?.items[0]?.id).toBe("stopped-last");
+    expect(feed?.items.at(-1)?.id).toBe("done-198");
   });
 
   it("accepts only http and https feed URLs", () => {

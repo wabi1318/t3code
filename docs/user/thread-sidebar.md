@@ -72,7 +72,7 @@ Add a JSON feed URL in **Settings → General → Progress feed URL** (per devic
 }
 ```
 
-`state` is `working`, `you`, `stopped`, or `done`; `step` is a zero-based index into `steps`. Only http and https URLs are used.
+`state` is `working`, `you`, `stopped`, or `done`; `step` is a zero-based index into `steps`. Only http and https URLs are used. The feed server must allow cross-origin reads with an `Access-Control-Allow-Origin` header, and on an https page browsers also block `http` feed URLs other than `localhost` as mixed content.
 
 ### Thread groups (beta)
 

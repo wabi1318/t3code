@@ -21,6 +21,7 @@ import {
 
 const PROGRESS_FEED_EXPANDED_KEY = "t3code:sidebar:progress-feed-expanded";
 const PROGRESS_FEED_REFRESH_MS = 10_000;
+const MAX_PROGRESS_FEED_RESPONSE_BYTES = 512 * 1024;
 
 type FeedState =
   | { readonly status: "loading" }
@@ -48,13 +49,49 @@ const STATE_CARD: Readonly<Record<SidebarProgressFeedState, string>> = {
   done: "border-sidebar-border/60 bg-sidebar-control-surface/60",
 };
 
+async function readResponseText(response: Response, maxBytes: number): Promise<string | null> {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return null;
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const text = await response.text();
+    return new TextEncoder().encode(text).byteLength <= maxBytes ? text : null;
+  }
+  const chunks: Array<Uint8Array> = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function readProgressFeed(
   url: string,
   signal: AbortSignal,
 ): Promise<SidebarProgressFeedView | null> {
   const response = await fetch(url, { cache: "no-store", credentials: "omit", signal });
   if (!response.ok) return null;
-  const data: unknown = await response.json();
+  const text = await readResponseText(response, MAX_PROGRESS_FEED_RESPONSE_BYTES);
+  if (text === null) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
   return parseSidebarProgressFeed(data);
 }
 

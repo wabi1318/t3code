@@ -27,8 +27,14 @@ const STATE_ORDER: Readonly<Record<SidebarProgressFeedState, number>> = {
   done: 3,
 };
 
+export const MAX_SIDEBAR_PROGRESS_FEED_STEPS = 32;
+export const MAX_SIDEBAR_PROGRESS_FEED_ITEMS = 200;
+
 const ProgressFeedEnvelopeSchema = Schema.Struct({
-  steps: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+  steps: Schema.Array(Schema.String).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_SIDEBAR_PROGRESS_FEED_STEPS),
+  ),
   items: Schema.Array(Schema.Unknown),
 });
 
@@ -56,10 +62,13 @@ export function parseSidebarProgressFeed(input: unknown): SidebarProgressFeedVie
   if (envelope._tag === "None") return null;
 
   const { steps, items } = envelope.value;
+  const seenIds = new Set<string>();
   const parsed = items.flatMap((rawItem, index) => {
     const decoded = decodeItem(rawItem);
     if (decoded._tag === "None") return [];
     const raw = decoded.value;
+    if (seenIds.has(raw.id)) return [];
+    seenIds.add(raw.id);
     const item: SidebarProgressFeedItem = {
       id: raw.id,
       title: raw.title,
@@ -79,6 +88,6 @@ export function parseSidebarProgressFeed(input: unknown): SidebarProgressFeedVie
 
   return {
     steps,
-    items: parsed.map(({ item }) => item),
+    items: parsed.slice(0, MAX_SIDEBAR_PROGRESS_FEED_ITEMS).map(({ item }) => item),
   };
 }
