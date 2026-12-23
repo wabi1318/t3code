@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import {
+  ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
@@ -270,6 +271,11 @@ export function createThreadEnvironmentAtoms<R, E>(
     settle: threadCommand("settle", settleThread),
     unsettle: threadCommand("unsettle", unsettleThread),
     snooze: threadCommand("snooze", snoozeThread),
+    // Compaction waits for the run to end; Stop, approvals and sends must not queue behind it.
+    snoozeAfterCompaction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:snooze-after-compaction",
+      tag: ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
+    }),
     unsnooze: threadCommand("unsnooze", unsnoozeThread),
     pin: threadCommand("pin", pinThread),
     unpin: threadCommand("unpin", unpinThread),

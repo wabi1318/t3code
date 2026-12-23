@@ -165,6 +165,8 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
   ) => void;
   /** Sets the thread aside until the user brings it back. */
   readonly onLater: (threadRef: ScopedThreadRef) => void;
+  /** A save for later request for this thread is compacting first. */
+  readonly laterPending: boolean;
   readonly onWake: (threadRef: ScopedThreadRef) => void;
   /** Sends a note in Later to its agent. */
   readonly onStart: (threadRef: ScopedThreadRef) => void;
@@ -202,7 +204,11 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
   // Offered only if it holds through the whole minute, since the click checks the exact time.
   const minuteEnd = new Date(Date.parse(now) + MINUTE_MS - 1).toISOString();
   const showSnooze =
-    canOperate && !setAside && canSnooze(thread, { now }) && canSnooze(thread, { now: minuteEnd });
+    canOperate &&
+    !setAside &&
+    !props.laterPending &&
+    canSnooze(thread, { now }) &&
+    canSnooze(thread, { now: minuteEnd });
   const wakeLabel = column === "later" ? gt`Move back to the board` : gt`Wake thread`;
   const showStart = canOperate && isStartableLaterNote(thread, { now });
 

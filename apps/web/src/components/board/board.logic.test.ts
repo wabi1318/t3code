@@ -1,4 +1,10 @@
-import { CommandId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
@@ -7,6 +13,7 @@ import {
   isStartableLaterNote,
   resolveBoardColumn,
   resolveBoardStartTarget,
+  threadSupportsCompaction,
   type BoardColumn,
 } from "./board.logic";
 
@@ -332,5 +339,60 @@ describe("buildLaterNoteStartInput", () => {
       projectId: note.projectId,
       title: note.title,
     });
+  });
+});
+
+function providerWithCommands(
+  slashCommands: ServerProvider["slashCommands"],
+  workspaceSlashCommands?: ServerProvider["slashCommands"],
+): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [],
+    slashCommands,
+    skills: [],
+    ...(workspaceSlashCommands === undefined
+      ? {}
+      : {
+          workspaceSnapshots: [
+            {
+              cwd: "/project",
+              checkedAt: "2026-01-01T00:00:00.000Z",
+              slashCommands: workspaceSlashCommands,
+              skills: [],
+            },
+          ],
+        }),
+  };
+}
+
+describe("threadSupportsCompaction", () => {
+  const thread = makeThreadFixture({ latestUserMessageAt: NOW });
+  const project = { workspaceRoot: "/project" };
+
+  it.each([
+    { label: "provider advertises compact", commands: [{ name: "compact" }], supports: true },
+    { label: "provider has no compact command", commands: [], supports: false },
+    {
+      label: "workspace snapshot omits compact",
+      commands: [{ name: "compact" }],
+      workspaceCommands: [],
+      supports: false,
+    },
+  ])("$label", ({ commands, workspaceCommands, supports }) => {
+    expect(
+      threadSupportsCompaction({
+        thread,
+        project,
+        providers: [providerWithCommands(commands, workspaceCommands)],
+      }),
+    ).toBe(supports);
   });
 });
