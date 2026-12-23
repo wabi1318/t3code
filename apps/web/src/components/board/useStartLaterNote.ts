@@ -241,7 +241,8 @@ export function useStartLaterNote() {
     startedNoteKeys.add(key);
     void start(threadRef, openThread).then(
       (outcome) => {
-        if (outcome === "unsent") {
+        // A retry sends the same command, which the server replays if the first attempt landed.
+        if (outcome !== "sent") {
           startedNoteKeys.delete(key);
           return;
         }
