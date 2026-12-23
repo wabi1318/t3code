@@ -119,7 +119,7 @@ export async function reopenClosedView(
     !options.workspaceAvailable &&
     (surface.kind === "files" ||
       surface.kind === "work-timeline" ||
-      (surface.kind === "file" && !surface.attachment))
+      (surface.kind === "file" && !surface.attachment && !surface.pullRequestFile))
   )
     return false;
   switch (surface.kind) {
@@ -129,6 +129,7 @@ export async function reopenClosedView(
       break;
     case "file":
       if (surface.attachment) panels.openAttachment(ref, surface.attachment);
+      else if (surface.pullRequestFile) panels.openPullRequestFile(ref, surface.pullRequestFile);
       else {
         panels.openFile(ref, surface.relativePath, surface.revealLine ?? undefined);
         if (typeof surface.folderTrail === "string") {
@@ -150,7 +151,7 @@ export async function reopenClosedView(
     case "device":
       if (surface.target) {
         panels.openDevice(ref, surface.target);
-        if (surface.title) panels.renameDevice(ref, surface.id, surface.title);
+        if (surface.title) panels.renameDevice(ref, surface.id, surface.title, surface.title);
       } else panels.open(ref, "device");
       break;
     case "pull-request":

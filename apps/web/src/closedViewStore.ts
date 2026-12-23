@@ -3,6 +3,7 @@ import {
   ChatFileAttachment,
   INCOGNITO_BROWSER_PROFILE_ID,
   PreviewSessionSnapshot,
+  PullRequestDiffFileContentsInput,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -53,6 +54,7 @@ const isPersistentView = (entry: ClosedViewEntry) =>
 const isThreadRef = Schema.is(ScopedThreadRef);
 const isSnapshot = Schema.is(PreviewSessionSnapshot);
 const isAttachment = Schema.is(ChatFileAttachment);
+const isPullRequestFileInput = Schema.is(PullRequestDiffFileContentsInput);
 
 const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
   const view = entry as ClosedViewEntry | null;
@@ -74,7 +76,9 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         typeof surface.relativePath === "string" &&
         (surface.revealLine === null || Number.isSafeInteger(surface.revealLine)) &&
         Number.isSafeInteger(surface.revealRequestId) &&
-        (surface.attachment === undefined || isAttachment(surface.attachment))
+        (surface.attachment === undefined || isAttachment(surface.attachment)) &&
+        (surface.pullRequestFile === undefined ||
+          isPullRequestFileInput(surface.pullRequestFile?.input))
       );
     case "device":
       return (

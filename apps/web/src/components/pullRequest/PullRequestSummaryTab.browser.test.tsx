@@ -113,7 +113,7 @@ const detail: PullRequestDetailView = {
   },
 };
 
-const tab = (value = detail, revealUrl?: string) => (
+const tab = (value = detail, revealUrl?: string, activityPending = false) => (
   <PullRequestSummaryTab
     scrollerRef={() => {}}
     revealUrl={revealUrl}
@@ -122,6 +122,7 @@ const tab = (value = detail, revealUrl?: string) => (
     reference={value}
     detail={value}
     observedAt={value.observedAt}
+    activityPending={activityPending}
     onShowUnresolved={() => {}}
     onRefresh={() => {}}
   />
@@ -188,4 +189,14 @@ it("ticks a description checkbox placed after an attachment and edits from the t
     screen.container.querySelector<HTMLButtonElement>('[aria-label="Edit description"]')!.click(),
   );
   expect(screen.container.querySelector("textarea")!.value).toBe(ticked);
+});
+
+it("shows a placeholder, not zero reviewers, until activity loads", async () => {
+  setup();
+  await using screen = await renderUi(tab(detail, undefined, true));
+  expect(screen.container.innerText).toContain("…");
+  expect(screen.container.innerText).not.toContain("None");
+
+  await screen.rerender(tab(detail));
+  expect(screen.container.innerText).toContain("None");
 });

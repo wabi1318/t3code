@@ -2,11 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { Maximize2Icon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
-import { m } from "~/i18n/messages";
 import { composerSubmissionIntentForKey } from "../../composer-logic";
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useDiffPanelStore } from "../../diffPanelStore";
@@ -14,7 +13,10 @@ import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { isElectron } from "../../env";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
+import {
+  useHasSoftwareKeyboard,
+  useSoftwareKeyboardOpen,
+} from "../../hooks/useSoftwareKeyboardOpen";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -95,6 +97,7 @@ export function BoardChatPane(props: {
   const { threadRef } = props;
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const shell = useQuietThreadShell(threadRef);
   const snapshotLoaded = useEnvironmentShellHasSnapshot(environmentId);
@@ -217,11 +220,13 @@ export function BoardNewChatPane(props: {
   readonly onClosed: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { target, draftKey } = props;
   const { text, submitting } = boardChatDrafts.useDraft(draftKey);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const targetProject = "project" in target ? target.project : null;
   const canSend = target._tag === "ready" && draftKey !== null && text.trim() !== "" && !submitting;
   const openRef = useRef(false);
@@ -303,6 +308,7 @@ export function BoardNewChatPane(props: {
               keybindings,
               context: { editableFocus: true },
               isSoftwareKeyboardOpen,
+              hasSoftwareKeyboard,
               isDraftThread: true,
               sendShortcut,
               prompt: text,

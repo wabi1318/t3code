@@ -19,9 +19,8 @@ import {
   resolveSendEnvMode,
 } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { newThreadId } from "~/lib/utils";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { readSavedT3ProjectFile } from "../../lib/t3ProjectFileDefaults";
@@ -150,6 +149,7 @@ export function reportBoardCommandFailure<A, E>(
  * new thread there would get.
  */
 export function useCreateBoardThread() {
+  const m = useMessages();
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,

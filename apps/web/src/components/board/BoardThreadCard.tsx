@@ -26,7 +26,7 @@ import { memo, useState } from "react";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { cn } from "../../lib/utils";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -258,7 +258,7 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
         <span className="min-w-0 truncate">{modelLabel}</span>
         <span aria-hidden>·</span>
         <span className="shrink-0">
-          {formatRelativeTimeLabel(timestamp, Date.parse(now), messages) ||
+          {formatElapsedDurationLabel(timestamp, Date.parse(now), messages) ||
             gt({ context: "relative time, the moment that just passed" })`now`}
         </span>
         <div className="relative z-10 ml-auto flex h-6 shrink-0 items-center gap-0.5">
@@ -305,6 +305,7 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
               onSnooze={(preset) => props.onSnooze(threadRef, preset)}
               timestampFormat={props.timestampFormat}
               environmentId={thread.environmentId}
+              onDismissWoke={null}
             />
           ) : null}
           {showSettle ? (

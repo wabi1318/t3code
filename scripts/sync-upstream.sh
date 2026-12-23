@@ -135,6 +135,13 @@ stop() {
 auto() {
   echo "== upstream sync $(date '+%Y-%m-%d %H:%M:%S')"
   local status=0 body="$wt/.t3/upstream-sync-pr.md" log
+  fetch
+  # A failed attempt waits for new upstream commits instead of retrying every run. Checked before
+  # prepare, which resets the worktree and would drop a resolution someone is finishing there.
+  if [ "$(cat "$root/.t3/upstream-sync.failed" 2>/dev/null)" = "$(git -C "$root" rev-parse upstream/main)" ]; then
+    echo "skipping: the last attempt on this upstream commit stopped"
+    return 0
+  fi
   # Separate processes keep `set -e` active inside them.
   "$BASH" "$self" prepare || status=$?
   case "$status" in
@@ -142,11 +149,6 @@ auto() {
     0 | 2) ;;
     *) stop "prepare failed" ;;
   esac
-  # A failed attempt waits for new upstream commits instead of retrying every run.
-  if [ "$(cat "$root/.t3/upstream-sync.failed" 2>/dev/null)" = "$(git -C "$root" rev-parse upstream/main)" ]; then
-    echo "skipping: the last attempt on this upstream commit stopped"
-    return 0
-  fi
   mkdir -p "$wt/.t3"
   rm -f "$body"
   if [ "$status" = 2 ]; then

@@ -6,10 +6,9 @@ import {
   UNKNOWN_SOURCE_CONTROL_CLIENT,
 } from "@t3tools/client-runtime/source-control-clients";
 import { ExternalLinkIcon } from "lucide-react";
-import { msg, T, useMessages } from "gt-react";
+import { getMessages, msg, T, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
@@ -51,13 +50,14 @@ export function closeOpenThreadPullRequestDialog(): void {
   appAtomRegistry.set(openThreadPullRequestDialogAtom, null);
 }
 
-async function openPullRequestExternally(url: string): Promise<void> {
+export async function openPullRequestExternally(url: string): Promise<void> {
   const api = readLocalApi();
   if (!api) return;
   try {
     await api.shell.openExternal(url);
   } catch (error) {
     console.error(error);
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -73,11 +73,13 @@ export function triggerOpenThreadPullRequests(input: {
   readonly pullRequests: ReadonlyArray<ThreadOpenPullRequestOption>;
 }): "empty" | "opened" | "picker" {
   if (input.pullRequests.length === 0) {
-    toastManager.add(
-      stackedThreadToast({
-        type: "info",
-        title: m(msg("No pull request in this thread")),
-      }),
+    void getMessages().then((m) =>
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: m(msg("No pull request in this thread")),
+        }),
+      ),
     );
     return "empty";
   }

@@ -75,11 +75,10 @@ describe("resolveThreadPullRequestsToOpen", () => {
         number: pr.number,
         title: pr.title,
         isDraft: pr.isDraft,
-        isCurrent: pr.isCurrent,
       })),
     ).toEqual([
-      { number: 12, title: "Live branch PR title", isDraft: true, isCurrent: true },
-      { number: 10, title: "First PR", isDraft: false, isCurrent: false },
+      { number: 12, title: "Live branch PR title", isDraft: true },
+      { number: 10, title: "First PR", isDraft: false },
     ]);
   });
 
@@ -118,7 +117,6 @@ describe("resolveThreadPullRequestsToOpen", () => {
       repository: "acme/repo",
       url: "https://github.com/acme/repo/pull/21",
       state: "open",
-      isCurrent: true,
     });
   });
 });

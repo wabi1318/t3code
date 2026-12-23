@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  isThreadPullRequestDismissed,
   legacyThreadPullRequestKey,
   pullRequestListLines,
   resolveThreadCurrentPullRequestLink,
@@ -22,8 +23,6 @@ export interface ThreadOpenPullRequestOption {
   readonly url: string;
   readonly state: PullRequestState | null;
   readonly isDraft: boolean;
-  readonly source: ThreadPullRequestLink["source"] | "branch" | null;
-  readonly isCurrent: boolean;
 }
 
 export interface ThreadBranchPullRequestSummary {
@@ -62,16 +61,6 @@ export function resolveThreadPullRequestsToOpen(input: {
   readonly gitStatusPr?: ThreadBranchPullRequestSummary | null | undefined;
 }): ReadonlyArray<ThreadOpenPullRequestOption> {
   const allLinks = input.pullRequests ?? [];
-  const dismissedKeys = new Set(
-    allLinks
-      .filter((link) => link.source === "stack-dismissed")
-      .map((link) => threadPullRequestKeyOf(link)),
-  );
-  const dismissedUrls = new Set(
-    allLinks
-      .filter((link) => link.source === "stack-dismissed")
-      .map((link) => normalizeUrlKey(link.url)),
-  );
 
   const gitStatusPr = input.gitStatusPr ?? null;
   const gitStatusIdentity = gitStatusPr ? resolveBranchSummaryIdentity(gitStatusPr) : null;
@@ -113,23 +102,17 @@ export function resolveThreadPullRequestsToOpen(input: {
       url: link.url,
       state: link.snapshot?.state ?? matchedBranchPr?.state ?? null,
       isDraft: link.snapshot?.isDraft ?? matchedBranchPr?.isDraft ?? false,
-      source: link.source,
-      isCurrent: key === currentKey,
     });
   }
 
-  const addLegacyLink = (
-    linked: ThreadLinkedPullRequest | null | undefined,
-    source: "branch" | null,
-  ) => {
+  const addLegacyLink = (linked: ThreadLinkedPullRequest | null | undefined) => {
     if (!linked) return;
     const key = threadPullRequestKeyOf(legacyThreadPullRequestKey(linked));
     const urlKey = normalizeUrlKey(linked.url);
     if (
       seenKeys.has(key) ||
       seenUrls.has(urlKey) ||
-      dismissedKeys.has(key) ||
-      dismissedUrls.has(urlKey)
+      isThreadPullRequestDismissed(allLinks, linked.url)
     ) {
       return;
     }
@@ -144,13 +127,11 @@ export function resolveThreadPullRequestsToOpen(input: {
       url: linked.url,
       state: matchedBranchPr?.state ?? null,
       isDraft: matchedBranchPr?.isDraft ?? false,
-      source,
-      isCurrent: options.length === 0,
     });
   };
 
-  addLegacyLink(input.linkedPullRequest, null);
-  addLegacyLink(input.branchPullRequest, "branch");
+  addLegacyLink(input.linkedPullRequest);
+  addLegacyLink(input.branchPullRequest);
 
   if (
     gitStatusPr &&
@@ -158,11 +139,8 @@ export function resolveThreadPullRequestsToOpen(input: {
     gitStatusUrlKey &&
     !seenKeys.has(gitStatusIdentity.key) &&
     !seenUrls.has(gitStatusUrlKey) &&
-    !dismissedKeys.has(gitStatusIdentity.key) &&
-    !dismissedUrls.has(gitStatusUrlKey)
+    !isThreadPullRequestDismissed(allLinks, gitStatusPr.url)
   ) {
-    seenKeys.add(gitStatusIdentity.key);
-    seenUrls.add(gitStatusUrlKey);
     options.push({
       key: gitStatusIdentity.key,
       number: gitStatusPr.number,
@@ -171,8 +149,6 @@ export function resolveThreadPullRequestsToOpen(input: {
       url: gitStatusPr.url,
       state: gitStatusPr.state,
       isDraft: gitStatusPr.isDraft ?? false,
-      source: "branch",
-      isCurrent: options.length === 0,
     });
   }
 

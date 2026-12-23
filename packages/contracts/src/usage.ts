@@ -13,6 +13,15 @@ export const USAGE_CONTRACT_VERSION = 6 as const;
 
 export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
 
+export const UsageModelRate = Schema.Struct({
+  model: TrimmedNonEmptyString,
+  inputCostPerToken: Schema.Number,
+  outputCostPerToken: Schema.Number,
+  cacheReadCostPerToken: Schema.Number,
+  cacheCreationCostPerToken: Schema.Number,
+});
+export type UsageModelRate = typeof UsageModelRate.Type;
+
 export const UsageProviderKind = Schema.Literals([
   "claude",
   "codex",
@@ -65,6 +74,8 @@ export const UsageBucket = Schema.Struct({
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
   cacheSavingsUsd: Schema.Number,
+  /** Cached input with a known rate, even when the provider supplies the total. Absent on older servers. */
+  pricedCachedInputTokens: Schema.optional(NonNegativeInt),
   categoryCostUsd: Schema.optional(UsageCategoryCost),
   fastCostUsd: Schema.optional(Schema.Number),
   ultrafastCostUsd: Schema.optional(Schema.Number),

@@ -36,10 +36,9 @@ it.each([
   { kind: "device", id: "device" },
   { kind: "preview", id: "browser:new", resourceId: null },
 ] satisfies RightPanelSurface[])(
-  "handles navigation, close, and menu shortcuts for $kind",
+  "handles navigation and menu shortcuts for $kind",
   async (surface) => {
     const onActivate = vi.fn();
-    const onClose = vi.fn();
     const noop = () => {};
     const surfaces = [
       surface,
@@ -71,7 +70,7 @@ it.each([
             onActivate(next);
             setActive(next);
           }}
-          onCloseSurface={onClose}
+          onCloseSurface={noop}
           onCloseSelectedSurfaces={noop}
           onCloseOtherSurfaces={noop}
           onCloseSurfacesToRight={noop}
@@ -117,7 +116,7 @@ it.each([
     await using screen = await render(<Panel />);
     using cleanup = new DisposableStack();
     cleanup.defer(startWorkspaceFocus(screen.router!));
-    let editor = screen.getByRole("textbox", { name: "Side input" }).element();
+    const editor = screen.getByRole("textbox", { name: "Side input" }).element();
     editor.focus();
     const mod = navigator.platform.toLowerCase().includes("mac")
       ? { metaKey: true }
@@ -158,43 +157,8 @@ it.each([
     );
     expect(onActivate).toHaveBeenCalledWith(surfaces[1]);
     await expect.element(screen.getByRole("textbox", { name: "Side input" })).toHaveFocus();
-    editor = screen.getByRole("textbox", { name: "Side input" }).element();
-    const closeEvent = new KeyboardEvent("keydown", {
-      key: "w",
-      code: "KeyW",
-      ...mod,
-      bubbles: true,
-      cancelable: true,
-    });
-    editor.dispatchEvent(closeEvent);
-    expect(closeEvent.defaultPrevented).toBe(true);
-    expect(onClose).toHaveBeenCalledExactlyOnceWith(surfaces[1]);
-    editor.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "w",
-        code: "KeyW",
-        ...mod,
-        repeat: true,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-    dispatchMenuAction("rightPanel.close");
-    expect(onClose).toHaveBeenCalledTimes(2);
-    editor.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "t",
-        code: "KeyT",
-        ...mod,
-        altKey: true,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    await expect.element(page.getByRole("menuitem", { name: /Side chat/ })).toBeVisible();
-    dispatchMenuAction("rightPanel.close");
-    expect(onClose).toHaveBeenCalledTimes(2);
+    dispatchMenuAction("sideChat.previous");
+    expect(onActivate).toHaveBeenLastCalledWith(surface);
   },
 );
 
@@ -207,13 +171,22 @@ vi.mock(import("../localApi"), async (original) => ({
 }));
 
 const SIDE_CHAT_TITLE = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
-vi.mock(import("../state/entities"), async (original) => ({
-  ...(await original()),
-  useQuietThreadShell: ((ref: { readonly threadId: string } | null) =>
-    ref?.threadId === "side-chat-1"
-      ? { title: SIDE_CHAT_TITLE, lineage: { sideChat: true }, runtime: null }
-      : null) as never,
-}));
+vi.mock(import("../state/threads"), async (original) => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  const sideChatShellAtom = EffectAtom.make(() => ({
+    title: SIDE_CHAT_TITLE,
+    lineage: { sideChat: true },
+    runtime: null,
+  }));
+  const emptyShellAtom = EffectAtom.make(null);
+  return {
+    ...(await original()),
+    environmentThreadShells: {
+      quietThreadShellAtom: (ref: { readonly threadId: string }) =>
+        ref.threadId === "side-chat-1" ? sideChatShellAtom : emptyShellAtom,
+    } as never,
+  };
+});
 
 const BROWSER_SURFACE: RightPanelSurface = {
   id: "browser:tab-1",
@@ -225,6 +198,7 @@ const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 function panel(
   activeSurface: RightPanelSurface,
   surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  overrides: Partial<RightPanelTabsProps> = {},
 ) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
@@ -280,7 +254,7 @@ function panel(
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
@@ -448,4 +422,33 @@ describe("side chat tab", () => {
     expect(tooltipTitle.element().closest("button")).toBeNull();
     expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
   });
+});
+
+// regression: #19079
+it("closes the tab even when the pointer moves past the drag threshold", async () => {
+  const onCloseSurface = vi.fn();
+  const onMoveSurfaces = vi.fn();
+  await using screen = await render(
+    panel(BROWSER_SURFACE, undefined, { onCloseSurface, onMoveSurfaces }),
+  );
+  const close = screen.getByRole("button", { name: "Close Diff" }).element();
+  const pointer = (type: string, clientX: number) =>
+    close.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerType: "mouse",
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX,
+      }),
+    );
+  await act(() => {
+    pointer("pointerdown", 100);
+    pointer("pointermove", 20);
+    pointer("pointerup", 20);
+    close.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  expect(onMoveSurfaces).not.toHaveBeenCalled();
+  expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(DIFF_SURFACE);
 });
