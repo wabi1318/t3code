@@ -1,9 +1,10 @@
-import { MessageId, ProviderInstanceId } from "@t3tools/contracts";
+import { CommandId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
 import {
   buildLaterNoteStartInput,
+  isStartableLaterNote,
   resolveBoardColumn,
   resolveBoardStartTarget,
   type BoardColumn,
@@ -234,6 +235,52 @@ describe("resolveBoardStartTarget", () => {
   );
 });
 
+describe("isStartableLaterNote", () => {
+  const laterNote = (title: string, overrides: ThreadFixtureOverrides = {}) =>
+    makeThreadFixture({
+      title,
+      latestUserMessageAt: null,
+      latestRun: null,
+      snoozedAt: SNOOZED_AT,
+      snoozedUntil: NEVER_WAKES,
+      ...overrides,
+    });
+
+  it.each([
+    { title: "Add a license", expected: true },
+    { title: "Fix thread 2 words", expected: true },
+    { title: "Thread 2", expected: true },
+    { title: "New thread", expected: false },
+    { title: "New thread ", expected: false },
+    { title: "Parent thread 12", expected: false },
+    { title: "   ", expected: false },
+  ])("title $title is startable: $expected", ({ title, expected }) => {
+    expect(isStartableLaterNote(laterNote(title), { now: NOW })).toBe(expected);
+  });
+
+  it("requires an active indefinite snooze and no messages", () => {
+    expect(isStartableLaterNote(laterNote("Add a license"), { now: NOW })).toBe(true);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { snoozedUntil: null, snoozedAt: null }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { snoozedUntil: WAKE_AT }), { now: NOW }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { latestUserMessageAt: SNOOZED_AT }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { hasPendingApprovals: true }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("buildLaterNoteStartInput", () => {
   const note = makeThreadFixture({ title: "Add a license" });
   const start = {
@@ -246,12 +293,19 @@ describe("buildLaterNoteStartInput", () => {
   it("sends the note as the first message and lets the server retitle the thread", () => {
     const input = buildLaterNoteStartInput(note, { ...start, worktree: null });
     expect(input).toMatchObject({
+      commandId: CommandId.make(`later-note-start:${note.id}`),
       threadId: note.id,
       message: { text: "Add a license", attachments: [] },
       titleSeed: "Add a license",
       dispatchMode: "start",
     });
     expect(input.bootstrap).toBeUndefined();
+  });
+
+  it("reuses the same command id for every device starting the note", () => {
+    expect(buildLaterNoteStartInput(note, { ...start, worktree: null }).commandId).toBe(
+      buildLaterNoteStartInput(note, { ...start, worktree: null }).commandId,
+    );
   });
 
   it.each([

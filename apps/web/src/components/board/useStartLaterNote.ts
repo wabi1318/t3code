@@ -9,7 +9,11 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, useMessages } from "gt-react";
 
 import { newMessageId } from "~/lib/utils";
-import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+  type ComposerThreadDraftState,
+} from "../../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readProject, readThreadShell } from "../../state/entities";
@@ -18,7 +22,6 @@ import { environmentThreadShells, threadEnvironment } from "../../state/threads"
 import { vcsEnvironment } from "../../state/vcs";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { waitForAtomValue } from "../../state/waitForAtomValue";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { toastManager } from "../ui/toast";
@@ -33,22 +36,38 @@ import {
 // so another click before then does not send it again.
 const startedNoteKeys = new Set<string>();
 
-const STARTED_NOTE_KEY_WAIT_MS = 60_000;
-
 function releaseStartedNoteKey(key: string, threadRef: ScopedThreadRef) {
-  void waitForAtomValue({
-    registry: appAtomRegistry,
-    atom: environmentThreadShells.threadShellAtom(threadRef),
-    predicate: (thread) => thread === null || !threadNotStarted(thread),
-    timeoutMs: STARTED_NOTE_KEY_WAIT_MS,
-  }).finally(() => {
+  const hasStarted = () => {
+    const thread = readThreadShell(threadRef);
+    return thread === null || !threadNotStarted(thread);
+  };
+  if (hasStarted()) {
     startedNoteKeys.delete(key);
-  });
+    return;
+  }
+  let released = false;
+  let unsubscribe = () => {};
+  const release = () => {
+    if (released) return;
+    released = true;
+    unsubscribe();
+    startedNoteKeys.delete(key);
+  };
+  unsubscribe = appAtomRegistry.subscribe(
+    environmentThreadShells.threadShellAtom(threadRef),
+    (thread) => {
+      if (thread === null || !threadNotStarted(thread)) release();
+    },
+  );
+  // A thread can start between the read and the subscription.
+  if (hasStarted()) release();
 }
 
-/** Whether this device's composer for the thread is empty, holds just the note, or holds edits. */
-function readNoteDraft(threadRef: ScopedThreadRef, note: string): "none" | "note" | "edited" {
-  const draft = useComposerDraftStore.getState().getComposerDraft(threadRef);
+/** Whether a draft is empty, holds just the note, or holds user edits to send instead. */
+export function resolveLaterNoteDraftState(
+  draft: ComposerThreadDraftState | null,
+  note: string,
+): "none" | "note" | "edited" {
   if (draft === null) return "none";
   // Opening the thread leaves these unset; only a pick in its composer writes them.
   if (
@@ -63,6 +82,14 @@ function readNoteDraft(threadRef: ScopedThreadRef, note: string): "none" | "note
     !composerDraftHasUserContent({ ...draft, prompt: "" })
     ? "note"
     : "edited";
+}
+
+/** Whether this device's composer for the thread is empty, holds just the note, or holds edits. */
+function readNoteDraft(threadRef: ScopedThreadRef, note: string): "none" | "note" | "edited" {
+  return resolveLaterNoteDraftState(
+    useComposerDraftStore.getState().getComposerDraft(threadRef),
+    note,
+  );
 }
 
 function toastStartFailure(m: ReturnType<typeof useMessages>, description?: string) {
@@ -181,13 +208,14 @@ export function useStartLaterNote() {
       worktree,
     });
     const result = await startTurn({ environmentId: current.environmentId, input });
+    const draftAfterStart = readNoteDraft(threadRef, current.title);
     if (result._tag === "Failure") {
       if (isAtomCommandOutcomeUnknown(result) || isAtomCommandInterrupted(result)) {
         toastManager.add({
           type: "warning",
           title: m(msg("The message may not have been sent")),
           description:
-            draft === "note"
+            draftAfterStart === "note"
               ? m(
                   msg(
                     "It waits in the thread's composer. Check the thread before sending it again.",
@@ -201,7 +229,9 @@ export function useStartLaterNote() {
       return "unsent";
     }
     // The note was put in this device's composer when it was saved; it is sent now.
-    if (draft === "note") useComposerDraftStore.getState().clearComposerContent(threadRef);
+    if (draftAfterStart === "note") {
+      useComposerDraftStore.getState().clearComposerContent(threadRef);
+    }
     return "sent";
   };
 

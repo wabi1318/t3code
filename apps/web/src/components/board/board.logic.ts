@@ -9,7 +9,12 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { MessageId, ModelSelection, RuntimeMode } from "@t3tools/contracts";
+import {
+  CommandId,
+  type MessageId,
+  type ModelSelection,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 
 import { threadHasStarted } from "../../lib/chatThreadActions";
 
@@ -115,6 +120,8 @@ export function buildLaterNoteStartInput(
   start: LaterNoteStart,
 ): StartThreadTurnInput {
   return {
+    // Same command for every device so the server's command receipt makes a second Start a replay.
+    commandId: CommandId.make(`later-note-start:${thread.id}`),
     threadId: thread.id,
     message: { messageId: start.messageId, role: "user", text: thread.title, attachments: [] },
     modelSelection: start.modelSelection,
