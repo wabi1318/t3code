@@ -24240,5 +24240,12 @@
   "1cedab8040a63e8c": "Klicke auf den Text, um den Markdown-Quelltext dieser Datei mit Fußnoten zu bearbeiten.",
   "2c32ea76d24fae44": "Du hast das Profillimit erreicht",
   "d11b8a710e884b24": "Das Profil konnte nicht entfernt werden. Versuch es erneut.",
-  "45bbc136977bac28": "Board"
+  "45bbc136977bac28": "Board",
+  "2a5a8df8e48a6371": "Fortschritt",
+  "03ba0f8116326e1d": "Fortschritts-Feed nicht erreichbar",
+  "46636836731adf89": "Nichts in Bearbeitung",
+  "886552c365339e8c": "URL des Fortschritts-Feeds",
+  "4ad81f5ae4f1e3ec": "Zeigt einen Fortschritts-Feed über den unteren Schaltflächen der Seitenleiste an. Nur http- und https-URLs werden verwendet. Auf diesem Gerät gespeichert.",
+  "ba32e5fb73ee4fa7": "URL des Fortschritts-Feeds auf Standard zurücksetzen",
+  "033ad529dd479c6b": "seitenleiste fortschritt feed schritte url"
 }

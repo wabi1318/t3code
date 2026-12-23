@@ -24009,5 +24009,12 @@
   "1cedab8040a63e8c": "Klicka på texten för att redigera Markdown-källan för den här filen med fotnoter.",
   "2c32ea76d24fae44": "Du har nått gränsen för antal profiler",
   "d11b8a710e884b24": "Profilen kunde inte tas bort. Försök igen.",
-  "45bbc136977bac28": "Tavla"
+  "45bbc136977bac28": "Tavla",
+  "2a5a8df8e48a6371": "Framsteg",
+  "03ba0f8116326e1d": "Kan inte nå framstegsflödet",
+  "46636836731adf89": "Inget pågår",
+  "886552c365339e8c": "URL för framstegsflödet",
+  "4ad81f5ae4f1e3ec": "Visar ett framstegsflöde ovanför sidofältets nedre knappar. Endast http- och https-URL:er används. Sparas på den här enheten.",
+  "ba32e5fb73ee4fa7": "Återställ URL:en för framstegsflödet till standard",
+  "033ad529dd479c6b": "sidofält framsteg flöde steg url"
 }

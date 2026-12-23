@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  parseSidebarProgressFeed,
+  resolveSidebarProgressFeedUrl,
+} from "./SidebarProgressFeed.logic";
+
+const steps = ["Inspect", "Open PR", "Review", "Merge"];
+
+function item(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "feature/example",
+    title: "#35 example",
+    step: 1,
+    state: "working",
+    ...overrides,
+  };
+}
+
+describe("sidebar progress feed", () => {
+  it("reads a valid feed into the display shape", () => {
+    expect(
+      parseSidebarProgressFeed({
+        steps,
+        items: [
+          item({
+            url: "https://github.com/owner/repo/pull/35",
+            detail: "Checks are running",
+            since: "2026-12-23T07:06:00.000Z",
+          }),
+        ],
+      }),
+    ).toEqual({
+      steps,
+      items: [
+        {
+          id: "feature/example",
+          title: "#35 example",
+          step: 1,
+          state: "working",
+          url: "https://github.com/owner/repo/pull/35",
+          detail: "Checks are running",
+          since: "2026-12-23T07:06:00.000Z",
+        },
+      ],
+    });
+  });
+
+  it("drops malformed items and keeps the rest", () => {
+    const feed = parseSidebarProgressFeed({
+      steps,
+      items: [
+        item({ id: "valid" }),
+        item({ id: "no-title", title: undefined }),
+        item({ id: "bad-state", state: "waiting" }),
+        item({ id: "bad-step", step: 1.5 }),
+        item({ id: "bad-url", url: 42 }),
+        "not an item",
+        item({ id: "also-valid", state: "done" }),
+      ],
+    });
+    expect(feed?.items.map((entry) => entry.id)).toEqual(["valid", "also-valid"]);
+  });
+
+  it("only keeps http and https item URLs usable", () => {
+    const feed = parseSidebarProgressFeed({
+      steps,
+      items: [
+        item({ id: "http", url: "http://example.test/progress" }),
+        item({ id: "https", url: "https://example.test/progress" }),
+        item({ id: "javascript", url: "javascript:alert(1)" }),
+        item({ id: "file", url: "file:///tmp/progress.json" }),
+        item({ id: "data", url: "data:text/plain,hello" }),
+        item({ id: "relative", url: "/progress.json" }),
+      ],
+    });
+    expect(feed?.items.filter((entry) => entry.url !== null).map((entry) => entry.url)).toEqual([
+      "http://example.test/progress",
+      "https://example.test/progress",
+    ]);
+  });
+
+  it("clamps steps into the steps range", () => {
+    const feed = parseSidebarProgressFeed({
+      steps,
+      items: [item({ id: "high", step: 99 }), item({ id: "negative", step: -2 })],
+    });
+    expect(feed?.items.find((entry) => entry.id === "high")?.step).toBe(steps.length - 1);
+    expect(feed?.items.find((entry) => entry.id === "negative")?.step).toBe(0);
+  });
+
+  it("orders by state, keeping feed order within a state", () => {
+    const feed = parseSidebarProgressFeed({
+      steps,
+      items: [
+        item({ id: "working-1", state: "working" }),
+        item({ id: "done-1", state: "done" }),
+        item({ id: "you-1", state: "you" }),
+        item({ id: "stopped-1", state: "stopped" }),
+        item({ id: "working-2", state: "working" }),
+        item({ id: "you-2", state: "you" }),
+        item({ id: "stopped-2", state: "stopped" }),
+        item({ id: "done-2", state: "done" }),
+      ],
+    });
+    expect(feed?.items.map((entry) => entry.id)).toEqual([
+      "stopped-1",
+      "stopped-2",
+      "you-1",
+      "you-2",
+      "working-1",
+      "working-2",
+      "done-1",
+      "done-2",
+    ]);
+  });
+
+  it("fails the whole feed when its shape is wrong", () => {
+    expect(parseSidebarProgressFeed(null)).toBeNull();
+    expect(parseSidebarProgressFeed({ steps: [], items: [] })).toBeNull();
+    expect(parseSidebarProgressFeed({ steps: "Inspect", items: [] })).toBeNull();
+    expect(parseSidebarProgressFeed({ steps, items: {} })).toBeNull();
+    expect(parseSidebarProgressFeed({ steps })).toBeNull();
+  });
+
+  it("accepts only http and https feed URLs", () => {
+    expect(resolveSidebarProgressFeedUrl("  https://example.test/progress.json  ")).toBe(
+      "https://example.test/progress.json",
+    );
+    expect(resolveSidebarProgressFeedUrl("http://127.0.0.1:4799/progress.json")).toBe(
+      "http://127.0.0.1:4799/progress.json",
+    );
+    expect(resolveSidebarProgressFeedUrl("")).toBeNull();
+    expect(resolveSidebarProgressFeedUrl("file:///tmp/progress.json")).toBeNull();
+    expect(resolveSidebarProgressFeedUrl("not a url")).toBeNull();
+  });
+});

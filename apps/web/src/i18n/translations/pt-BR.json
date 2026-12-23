@@ -24185,5 +24185,12 @@
   "1cedab8040a63e8c": "Clique no texto para editar o código-fonte Markdown deste arquivo com notas de rodapé.",
   "2c32ea76d24fae44": "Você atingiu o limite de perfis",
   "d11b8a710e884b24": "Não foi possível remover o perfil. Tente novamente.",
-  "45bbc136977bac28": "Quadro"
+  "45bbc136977bac28": "Quadro",
+  "2a5a8df8e48a6371": "Progresso",
+  "03ba0f8116326e1d": "Não foi possível acessar o feed de progresso",
+  "46636836731adf89": "Nada em andamento",
+  "886552c365339e8c": "URL do feed de progresso",
+  "4ad81f5ae4f1e3ec": "Mostra um feed de progresso acima dos botões inferiores da barra lateral. Apenas URLs http e https são usadas. Salvo neste dispositivo.",
+  "ba32e5fb73ee4fa7": "Restaurar a URL do feed de progresso para o padrão",
+  "033ad529dd479c6b": "barra lateral progresso feed etapas url"
 }

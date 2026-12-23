@@ -24292,5 +24292,12 @@
   "1cedab8040a63e8c": "Cliquez sur le texte pour modifier la source Markdown de ce fichier contenant des notes de bas de page.",
   "2c32ea76d24fae44": "Vous avez atteint la limite de profils",
   "d11b8a710e884b24": "Impossible de supprimer le profil. Réessayez.",
-  "45bbc136977bac28": "Tableau"
+  "45bbc136977bac28": "Tableau",
+  "2a5a8df8e48a6371": "Progression",
+  "03ba0f8116326e1d": "Impossible d’accéder au flux de progression",
+  "46636836731adf89": "Rien en cours",
+  "886552c365339e8c": "URL du flux de progression",
+  "4ad81f5ae4f1e3ec": "Affiche un flux de progression au-dessus des boutons inférieurs de la barre latérale. Seules les URL http et https sont utilisées. Enregistré sur cet appareil.",
+  "ba32e5fb73ee4fa7": "Rétablir l’URL du flux de progression par défaut",
+  "033ad529dd479c6b": "barre latérale progression flux étapes url"
 }

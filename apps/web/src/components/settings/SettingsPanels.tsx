@@ -546,6 +546,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarProgressFeedUrl !== DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl
+      ? [gt`Progress feed URL`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -758,6 +761,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarProgressFeedUrl: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -868,6 +872,52 @@ function AutoSettleDaysInput({
         }
       }}
       aria-label={gt`Days of inactivity before auto-settle`}
+    />
+  );
+}
+
+function ProgressFeedUrlInput({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const gt = useGT();
+  const [edit, setEdit] = useState(() => ({ value, draft: value }));
+  if (edit.value !== value) setEdit({ value, draft: value });
+
+  const commit = () => {
+    const next = edit.draft.trim();
+    setEdit({ value, draft: next });
+    if (next !== value) onCommit(next);
+  };
+
+  return (
+    <Input
+      size="sm"
+      type="text"
+      inputMode="url"
+      spellCheck={false}
+      autoComplete="off"
+      className="w-full sm:w-72"
+      placeholder="https://example.com/progress.json"
+      value={edit.draft}
+      onChange={(event) => setEdit((current) => ({ ...current, draft: event.target.value }))}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        }
+        if (event.key === "Escape" && edit.draft !== value) {
+          event.preventDefault();
+          event.stopPropagation();
+          setEdit({ value, draft: value });
+        }
+      }}
+      aria-label={gt`Progress feed URL`}
     />
   );
 }
@@ -1050,6 +1100,29 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("progress-feed-url")}
+          devicePreference
+          description={gt`Shows a progress feed above the sidebar's bottom buttons. Only http and https URLs are used. Saved on this device.`}
+          resetAction={
+            settings.sidebarProgressFeedUrl !== DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset progress feed URL to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProgressFeedUrl: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ProgressFeedUrlInput
+              value={settings.sidebarProgressFeedUrl}
+              onCommit={(value) => updateSettings({ sidebarProgressFeedUrl: value })}
             />
           }
         />

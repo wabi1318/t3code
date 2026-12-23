@@ -25853,5 +25853,12 @@
   "1cedab8040a63e8c": "Kliknij tekst, aby edytować źródło Markdown tego pliku wraz z przypisami.",
   "2c32ea76d24fae44": "Osiągnięto limit profili",
   "d11b8a710e884b24": "Nie udało się usunąć profilu. Spróbuj ponownie.",
-  "45bbc136977bac28": "Tablica"
+  "45bbc136977bac28": "Tablica",
+  "2a5a8df8e48a6371": "Postęp",
+  "03ba0f8116326e1d": "Nie można pobrać kanału postępu",
+  "46636836731adf89": "Brak zadań w toku",
+  "886552c365339e8c": "Adres URL kanału postępu",
+  "4ad81f5ae4f1e3ec": "Pokazuje kanał postępu nad dolnymi przyciskami paska bocznego. Używane są tylko adresy URL http i https. Zapisywane na tym urządzeniu.",
+  "ba32e5fb73ee4fa7": "Przywróć domyślny adres URL kanału postępu",
+  "033ad529dd479c6b": "pasek boczny postęp kanał kroki url"
 }

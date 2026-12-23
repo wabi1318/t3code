@@ -51,6 +51,29 @@ Enabled by default (**Settings → General → Working section**, per device). U
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
+### Progress feed
+
+Add a JSON feed URL in **Settings → General → Progress feed URL** (per device) to show an external workflow's progress above the sidebar's bottom buttons. Each item shows its state color, title, time since `since`, a bar split by `steps`, and the current step beside `detail`. The **Progress** heading counts items with `state` `you` or `stopped`. An item with an http or https `url` opens in your browser when clicked.
+
+```json
+{
+  "steps": ["Checks", "Open PR", "Review", "Merge"],
+  "items": [
+    {
+      "id": "feature/example",
+      "title": "#35 Example",
+      "url": "https://github.com/owner/repo/pull/35",
+      "step": 2,
+      "state": "you",
+      "detail": "Ready for review",
+      "since": "2026-12-23T07:06:00.000Z"
+    }
+  ]
+}
+```
+
+`state` is `working`, `you`, `stopped`, or `done`; `step` is a zero-based index into `steps`. Only http and https URLs are used.
+
 ### Thread groups (beta)
 
 Enable **Settings → Labs → Thread groups** for each machine. The setting belongs to the machine, so web, desktop, and mobile all follow it. A group keeps threads with a shared goal together in the sidebar. Its threads can be in different projects and on different machines.
