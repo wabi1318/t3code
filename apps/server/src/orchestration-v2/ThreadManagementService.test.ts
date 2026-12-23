@@ -14,6 +14,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  type ServerProvider,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -42,6 +43,7 @@ import * as EventSink from "./EventSink.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import {
   makeMessage,
   makeRun,
@@ -57,6 +59,21 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 const driver = ProviderDriverKind.make("codex");
 const codexInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" };
+
+const makeProviderSnapshot = (overrides?: Partial<ServerProvider>): ServerProvider => ({
+  instanceId: codexInstanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  version: "test",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-06-17T00:00:00.000Z",
+  models: [],
+  slashCommands: [{ name: "compact" }],
+  skills: [],
+  ...overrides,
+});
 
 const makeStubAdapter = (
   instanceId: ProviderInstanceId,
@@ -74,9 +91,11 @@ const makeLayer = (options?: {
   readonly worktreeRestore?: Layer.Layer<ThreadWorktreeRestore>;
   readonly agentScope?: Layer.Layer<never>;
   readonly runEffectWorker?: boolean;
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) => {
   const layerDb = SqlitePersistence.layerMemory;
   const layerSettings = ServerSettings.layerTest(options?.settings);
+  const layerProviders = ProviderRegistryMock.layer(options?.providers ?? [makeProviderSnapshot()]);
   const layerCore = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-management-test" },
     ProviderAdapterRegistry.layerFromAdapters(
@@ -92,11 +111,12 @@ const makeLayer = (options?: {
   const layerMgmt = Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
     Layer.provide(
       options?.worktreeRestore === undefined
-        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings)
+        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerProviders)
         : Layer.mergeAll(
             layerCore,
             layerReceipts,
             layerSettings,
+            layerProviders,
             LegacyV1ThreadImporter.layer.pipe(Layer.provide(Layer.mergeAll(layerCore, layerDb))),
             options.worktreeRestore,
           ),
@@ -610,6 +630,9 @@ it.effect.each([
       yield* Fiber.interrupt(watcher);
       const projection = yield* orchestrator.getThreadProjection(threadId);
       expect(result._tag).toBe(expected === "success" ? "Success" : "Failure");
+      if (result._tag === "Success") {
+        expect(result.success.snoozed).toBe(snoozes);
+      }
       if (snoozes) {
         expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
         yield* threads.dispatch({
@@ -630,6 +653,142 @@ it.effect.each([
         expect(projection.thread.snoozedUntil ?? null).toBeNull();
         expect(projection.thread.snoozedAt ?? null).toBeNull();
       }
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("snoozeAfterCompaction rejects a second compaction while one is active", () => {
+  const projectId = ProjectId.make("project:thread-management:double-compact");
+  const threadId = ThreadId.make("thread:thread-management:double-compact");
+  const snoozedUntil = "9999-12-31T23:59:59.000Z";
+  const layer = makeLayer();
+
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`${threadId}:create`),
+      threadId,
+      projectId,
+      title: "Save for later",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const beforeSequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const compactRun = yield* Deferred.make<OrchestrationV2Run>();
+    const watcher = yield* orchestrator
+      .streamStoredEventsFrom({
+        threadId,
+        afterSequence: beforeSequence,
+        eventType: "run.created",
+      })
+      .pipe(
+        Stream.filter(({ event }) => event.type === "run.created" && event.payload.ordinal === 1),
+        Stream.runForEach(({ event }) =>
+          event.type === "run.created"
+            ? Deferred.succeed(compactRun, event.payload).pipe(Effect.asVoid)
+            : Effect.void,
+        ),
+        Effect.forkChild,
+      );
+
+    const first = yield* threads
+      .snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact-1`),
+        messageId: MessageId.make(`${threadId}:compact-message-1`),
+        snoozedUntil,
+      })
+      .pipe(Effect.forkChild);
+    const run = yield* Deferred.await(compactRun);
+    const second = yield* Effect.result(
+      threads.snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact-2`),
+        messageId: MessageId.make(`${threadId}:compact-message-2`),
+        snoozedUntil,
+      }),
+    );
+    expect(second._tag).toBe("Failure");
+    if (second._tag === "Failure") {
+      expect(second.failure).toBeInstanceOf(
+        ThreadManagementService.ThreadManagementCompactionInProgressError,
+      );
+    }
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    expect(projection.messages.filter((message) => message.text === "/compact")).toHaveLength(1);
+    expect(projection.thread.snoozedUntil ?? null).toBeNull();
+
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:complete`),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+        },
+      ],
+    });
+    const result = yield* Fiber.join(first);
+    yield* Fiber.interrupt(watcher);
+    expect(result.snoozed).toBe(true);
+    expect(
+      DateTime.formatIso((yield* orchestrator.getThreadProjection(threadId)).thread.snoozedUntil!),
+    ).toBe(snoozedUntil);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "snoozeAfterCompaction snoozes without sending /compact to an unsupported provider",
+  () => {
+    const projectId = ProjectId.make("project:thread-management:unsupported");
+    const threadId = ThreadId.make("thread:thread-management:unsupported");
+    const snoozedUntil = "9999-12-31T23:59:59.000Z";
+    const layer = makeLayer({ providers: [makeProviderSnapshot({ slashCommands: [] })] });
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Save for later",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const result = yield* threads.snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact`),
+        messageId: MessageId.make(`${threadId}:compact-message`),
+        snoozedUntil,
+      });
+      expect(result.snoozed).toBe(true);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
+      expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
+      expect(projection.runs).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   },
 );

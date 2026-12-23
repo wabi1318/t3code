@@ -26,6 +26,7 @@ import {
   type OrchestrationV2ForceStopThreadResult,
   type ModelSelection,
   type OrchestrationV2Actor,
+  type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2GetTurnItemResult,
   type OrchestrationV2ServerCommand,
@@ -53,6 +54,7 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -77,6 +79,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import { projectedRowEncodedBytes } from "./threadHistoryPaging.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
@@ -411,6 +415,18 @@ export class ThreadManagementCompactionFailedError extends Schema.TaggedError<Th
   }
 }
 
+export class ThreadManagementCompactionInProgressError extends Schema.TaggedError<ThreadManagementCompactionInProgressError>()(
+  "ThreadManagementCompactionInProgressError",
+  {
+    threadId: ThreadId,
+    runId: RunId,
+  },
+) {
+  override get message(): string {
+    return "This thread is already being compacted. Wait for it to finish before saving it for later.";
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -455,6 +471,7 @@ export const ThreadManagementError = Schema.Union([
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementWorktreeRestoreError,
   ThreadManagementCompactionFailedError,
+  ThreadManagementCompactionInProgressError,
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
@@ -602,7 +619,10 @@ export interface ThreadManagementServiceShape {
     readonly commandId: CommandId;
     readonly messageId: MessageId;
     readonly snoozedUntil: string;
-  }) => Effect.Effect<{ readonly sequence: number }, ThreadManagementFailure>;
+  }) => Effect.Effect<
+    { readonly sequence: number; readonly snoozed: boolean },
+    ThreadManagementFailure
+  >;
   /** Waits for the agent's run and automatic follow-ups before settling.
    * A new user turn or an unsuccessful ending leaves the thread active. */
   readonly settleAfterRun: (input: {
@@ -726,8 +746,12 @@ const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const compactionDispatchLock = yield* KeyedLock.make<ThreadId>();
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  // Optional so the orchestration core keeps running without the provider registry in tests.
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
   const commandOutput = yield* CommandOutputHub.CommandOutputHub;
   const withLiveRows = (rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) =>
     Effect.forEach(rows, (row) =>
@@ -1672,20 +1696,100 @@ const make = Effect.gen(function* () {
     return settledResult(yield* readRuns.pipe(Effect.flatMap(evaluate)));
   });
 
+  const providerSupportsCompaction = Effect.fnUntraced(function* (
+    thread: Pick<OrchestrationV2AppThread, "modelSelection" | "projectId" | "worktreePath">,
+  ) {
+    if (Option.isNone(providerRegistry)) return false;
+    const providers = yield* providerRegistry.value.getProviders;
+    const provider = providers.find(
+      (candidate) => candidate.instanceId === thread.modelSelection.instanceId,
+    );
+    if (provider === undefined || !provider.enabled || provider.availability === "unavailable") {
+      return false;
+    }
+    const projectWorkspaceRoot =
+      thread.worktreePath !== null || Option.isNone(projectStore)
+        ? undefined
+        : yield* projectStore.value.get(thread.projectId).pipe(
+            Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+            Effect.orElseSucceed(() => undefined),
+          );
+    const cwd = thread.worktreePath ?? projectWorkspaceRoot ?? null;
+    const workspaceCommands =
+      cwd === null
+        ? undefined
+        : provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.slashCommands;
+    return (workspaceCommands ?? provider.slashCommands).some(
+      (command) => command.name === "compact",
+    );
+  });
+
+  const findActiveCompactionRun = Effect.fnUntraced(function* (input: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+  }) {
+    const { runs } = yield* getProjectThreadRecords(input, ["runs"], {
+      runStatuses: [...ACTIVE_RUN_STATUSES, "queued"],
+    });
+    if (runs.length === 0) return null;
+    const { messages } = yield* getProjectThreadRecords(input, ["messages"], {
+      messageRunIds: runs.map((run) => run.id),
+      messageRoles: ["user"],
+    });
+    const compactionMessageIds = new Set(
+      messages
+        .filter((message) =>
+          isCompactionCommandMessage({
+            role: message.role,
+            text: message.text,
+            attachments: message.attachments,
+          }),
+        )
+        .map((message) => message.id),
+    );
+    return runs.find((run) => compactionMessageIds.has(run.userMessageId)) ?? null;
+  });
+
   const snoozeAfterCompaction: ThreadManagementServiceShape["snoozeAfterCompaction"] = Effect.fn(
     "orchestrationV2.threadManagement.snoozeAfterCompaction",
   )(function* (input) {
-    const sent = yield* sendToThread({
-      projectId: input.projectId,
-      threadId: input.threadId,
-      commandId: input.commandId,
-      messageId: input.messageId,
-      text: "/compact",
-      attachments: [],
-      mode: "queue",
-      createdBy: "user",
-      creationSource: "web",
+    const snooze = Effect.fnUntraced(function* () {
+      const snoozed = yield* dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make(`${input.commandId}:snooze`),
+        threadId: input.threadId,
+        snoozedUntil: input.snoozedUntil,
+      });
+      return snoozed.sequence;
     });
+
+    const sent = yield* compactionDispatchLock.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const activeCompaction = yield* findActiveCompactionRun(input);
+        if (activeCompaction !== null) {
+          return yield* new ThreadManagementCompactionInProgressError({
+            threadId: input.threadId,
+            runId: activeCompaction.id,
+          });
+        }
+        const { thread } = yield* getProjectThreadRecords(input, []);
+        if (!(yield* providerSupportsCompaction(thread))) return null;
+        return yield* sendToThread({
+          projectId: input.projectId,
+          threadId: input.threadId,
+          commandId: input.commandId,
+          messageId: input.messageId,
+          text: "/compact",
+          attachments: [],
+          mode: "queue",
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }),
+    );
+    if (sent === null) return { sequence: yield* snooze(), snoozed: true };
+
     const finish = Effect.gen(function* () {
       const { run, timedOut } = yield* waitForThread({
         projectId: input.projectId,
@@ -1719,16 +1823,13 @@ const make = Effect.gen(function* () {
               message.scheduledTaskId === undefined,
           )
         ) {
-          return { sequence: yield* orchestrator.getThreadEventSequence(input.threadId) };
+          return {
+            sequence: yield* orchestrator.getThreadEventSequence(input.threadId),
+            snoozed: false,
+          };
         }
       }
-      const snoozed = yield* dispatch({
-        type: "thread.snooze",
-        commandId: CommandId.make(`${input.commandId}:snooze`),
-        threadId: input.threadId,
-        snoozedUntil: input.snoozedUntil,
-      });
-      return { sequence: snoozed.sequence };
+      return { sequence: yield* snooze(), snoozed: true };
     });
     // Keep waiting after the caller's connection drops, as an agent's settle does.
     const completion = yield* Effect.forkIn(layerScope)(finish);

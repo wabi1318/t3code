@@ -16,6 +16,7 @@ const commands = vi.hoisted(() => ({
   settle: vi.fn(),
   unsettle: vi.fn(),
   snooze: vi.fn(),
+  snoozeAfterCompaction: vi.fn(),
   unsnooze: vi.fn(),
   reorderActive: vi.fn(),
 }));
@@ -106,6 +107,8 @@ vi.mock("../state/use-atom-command", () => ({
         return commands.unsettle;
       case threadEnvironment.snooze:
         return commands.snooze;
+      case threadEnvironment.snoozeAfterCompaction:
+        return commands.snoozeAfterCompaction;
       case threadEnvironment.unsnooze:
         return commands.unsnooze;
       case threadEnvironment.reorderActive:
@@ -288,6 +291,37 @@ describe("settle and snooze Undo", () => {
     expect(commands.unsnooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, reason: "user" },
+    });
+  });
+
+  it("skips the snooze notice when a later message left the thread awake", async () => {
+    commands.snoozeAfterCompaction.mockResolvedValueOnce({
+      _tag: "Success",
+      value: { sequence: 1, snoozed: false },
+    });
+    const result = await useThreadActions().snoozeAfterCompaction(
+      target,
+      "2100-01-01T00:00:00.000Z",
+    );
+    expect(result).toEqual({ _tag: "Success", value: { sequence: 1, snoozed: false } });
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+    expect(commands.unsnooze).not.toHaveBeenCalled();
+  });
+
+  it("shows a snooze notice when compaction snoozed the thread", async () => {
+    commands.snoozeAfterCompaction.mockResolvedValueOnce({
+      _tag: "Success",
+      value: { sequence: 1, snoozed: true },
+    });
+    await useThreadActions().snoozeAfterCompaction(target, "2100-01-01T00:00:00.000Z");
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Snoozed", count: 1 });
+    expect(commands.snoozeAfterCompaction).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: expect.objectContaining({
+        projectId: "project",
+        threadId: target.threadId,
+        snoozedUntil: "2100-01-01T00:00:00.000Z",
+      }),
     });
   });
 });

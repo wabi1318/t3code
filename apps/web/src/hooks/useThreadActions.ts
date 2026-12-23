@@ -1259,7 +1259,7 @@ export function useThreadActions() {
         snoozedUntil,
       },
     });
-    if (result._tag !== "Success") {
+    if (result._tag !== "Success" || !result.value.snoozed) {
       action.finish();
       return result;
     }

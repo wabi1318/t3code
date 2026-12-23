@@ -4614,6 +4614,7 @@ export type OrchestrationV2SnoozeAfterCompactionInput =
 
 export const OrchestrationV2SnoozeAfterCompactionResult = Schema.Struct({
   sequence: NonNegativeInt,
+  snoozed: Schema.Boolean,
 });
 export type OrchestrationV2SnoozeAfterCompactionResult =
   typeof OrchestrationV2SnoozeAfterCompactionResult.Type;
