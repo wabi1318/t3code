@@ -1724,21 +1724,22 @@ const make = Effect.gen(function* () {
         });
         return false;
       }
-      cwd = yield* projectStore.value.get(thread.projectId).pipe(
-        Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot ?? null),
+      const project = yield* projectStore.value.get(thread.projectId).pipe(
+        Effect.map((project) => Option.getOrUndefined(project)),
         Effect.catch((cause) =>
           Effect.logWarning("orchestration-v2.thread-management.project-workspace-read-failed", {
             threadId: thread.id,
             projectId: thread.projectId,
             cause,
-          }).pipe(Effect.as(null)),
+          }).pipe(Effect.as(undefined)),
         ),
       );
+      if (project === undefined) return false;
+      cwd = project.workspaceRoot;
     }
-    const workspaceCommands =
-      cwd === null
-        ? undefined
-        : provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.slashCommands;
+    const workspaceCommands = provider.workspaceSnapshots?.find(
+      (snapshot) => snapshot.cwd === cwd,
+    )?.slashCommands;
     return (workspaceCommands ?? provider.slashCommands).some(
       (command) => command.name === "compact",
     );

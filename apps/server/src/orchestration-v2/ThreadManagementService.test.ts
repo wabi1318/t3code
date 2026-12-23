@@ -26,6 +26,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -75,6 +76,31 @@ const makeProviderSnapshot = (overrides?: Partial<ServerProvider>): ServerProvid
   skills: [],
   ...overrides,
 });
+
+const seedProject = (projectId: ProjectId, workspaceRoot = "/workspace/thread-management") =>
+  Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
+    projects.apply({
+      sequence: 1,
+      eventId: EventId.make(`seed:${projectId}`),
+      aggregateKind: "project",
+      aggregateId: projectId,
+      occurredAt: "2026-12-23T00:00:00.000Z",
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId,
+        title: "Project",
+        workspaceRoot,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-12-23T00:00:00.000Z",
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      },
+    }),
+  );
 
 const makeStubAdapter = (
   instanceId: ProviderInstanceId,
@@ -130,9 +156,13 @@ const makeLayer = (options?: {
           ),
     ),
   );
-  const base = Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerMgmt).pipe(
-    Layer.provideMerge(NodeCrypto.layer),
-  );
+  const base = Layer.mergeAll(
+    layerCore,
+    layerReceipts,
+    layerSettings,
+    layerProjectStore,
+    layerMgmt,
+  ).pipe(Layer.provideMerge(NodeCrypto.layer));
   return options?.agentScope === undefined ? base : base.pipe(Layer.provide(options.agentScope));
 };
 
@@ -555,6 +585,7 @@ it.effect.each([
       const eventSink = yield* EventSink.EventSinkV2;
       const threads = yield* ThreadManagementService.ThreadManagementService;
 
+      yield* seedProject(projectId);
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
@@ -676,6 +707,7 @@ it.effect("snoozeAfterCompaction rejects a second compaction while one is active
     const eventSink = yield* EventSink.EventSinkV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
 
+    yield* seedProject(projectId);
     yield* orchestrator.dispatch({
       type: "thread.create",
       commandId: CommandId.make(`${threadId}:create`),
@@ -771,6 +803,49 @@ it.effect(
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const threads = yield* ThreadManagementService.ThreadManagementService;
 
+      yield* seedProject(projectId);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: "Save for later",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const result = yield* threads.snoozeAfterCompaction({
+        projectId,
+        threadId,
+        commandId: CommandId.make(`${threadId}:compact`),
+        messageId: MessageId.make(`${threadId}:compact-message`),
+        snoozedUntil,
+      });
+      expect(result.snoozed).toBe(true);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
+      expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
+      expect(projection.runs).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "snoozeAfterCompaction skips /compact when a root thread's project workspace cannot be resolved",
+  () => {
+    const projectId = ProjectId.make("project:thread-management:missing-project");
+    const threadId = ThreadId.make("thread:thread-management:missing-project");
+    const snoozedUntil = "9999-12-31T23:59:59.000Z";
+    const layer = makeLayer();
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make(`${threadId}:create`),
@@ -808,6 +883,18 @@ it.effect(
     const threadId = ThreadId.make("thread:thread-management:no-provider-registry");
     const snoozedUntil = "9999-12-31T23:59:59.000Z";
     const layer = makeLayer({ providers: null });
+    const warnings: Array<unknown> = [];
+    const testLayer = Layer.merge(
+      layer,
+      Logger.layer(
+        [
+          Logger.make(({ logLevel, message }) => {
+            if (logLevel === "Warn") warnings.push(message);
+          }),
+        ],
+        { mergeWithExisting: false },
+      ),
+    );
 
     return Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -839,7 +926,9 @@ it.effect(
       expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
       expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
       expect(projection.runs).toHaveLength(0);
-    }).pipe(Effect.provide(layer));
+      expect(warnings).toHaveLength(1);
+      expect(JSON.stringify(warnings)).toContain("provider-registry-missing");
+    }).pipe(Effect.provide(testLayer));
   },
 );
 
@@ -850,6 +939,18 @@ it.effect(
     const threadId = ThreadId.make("thread:thread-management:no-project-store");
     const snoozedUntil = "9999-12-31T23:59:59.000Z";
     const layer = makeLayer({ projectStore: false });
+    const warnings: Array<unknown> = [];
+    const testLayer = Layer.merge(
+      layer,
+      Logger.layer(
+        [
+          Logger.make(({ logLevel, message }) => {
+            if (logLevel === "Warn") warnings.push(message);
+          }),
+        ],
+        { mergeWithExisting: false },
+      ),
+    );
 
     return Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -881,7 +982,9 @@ it.effect(
       expect(DateTime.formatIso(projection.thread.snoozedUntil!)).toBe(snoozedUntil);
       expect(projection.messages.some((message) => message.text === "/compact")).toBe(false);
       expect(projection.runs).toHaveLength(0);
-    }).pipe(Effect.provide(layer));
+      expect(warnings).toHaveLength(1);
+      expect(JSON.stringify(warnings)).toContain("project-store-missing");
+    }).pipe(Effect.provide(testLayer));
   },
 );
 
