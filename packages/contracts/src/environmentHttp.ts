@@ -11,6 +11,7 @@ import {
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
+import { BrowserLinkTarget } from "./settings.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -99,6 +100,7 @@ import {
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
+  ThreadContextBlock,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
@@ -189,6 +191,7 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
+  "preview_open_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -304,7 +307,7 @@ export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInte
   }
 
   override get message(): string {
-    return `The environment failed to answer this request (${this.reason}).`;
+    return this.detail?.trim() || `The environment failed to answer this request (${this.reason}).`;
   }
 }
 
@@ -793,6 +796,8 @@ export const EnvironmentOrchestrationThreadBoundedSnapshotQuery = Schema.Struct(
   compactItemBodies: Schema.optionalKey(Schema.String),
   /** Omit off-window completed assistant messages from running turns. */
   pruneOffWindowMessages: Schema.optionalKey(Schema.String),
+  /** "1" when the client draws history gaps; see `historyGapCursor`. */
+  historyGap: Schema.optionalKey(Schema.String),
 });
 
 export const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
@@ -836,6 +841,14 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
       headers: OrchestrationProtocolHeaders,
       params: EnvironmentOrchestrationThreadSnapshotParams,
       success: OrchestrationV2ThreadDetailSnapshot,
+      error: EnvironmentOrchestrationThreadSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("threadContext", "/api/orchestration/threads/:threadId/context", {
+      headers: OrchestrationProtocolHeaders,
+      params: EnvironmentOrchestrationThreadSnapshotParams,
+      success: Schema.NullOr(Schema.Array(ThreadContextBlock)),
       error: EnvironmentOrchestrationThreadSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
@@ -895,6 +908,38 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
       EnvironmentScopeRequiredError,
       EnvironmentInternalError,
     ],
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
+/** A page the thread's browser can show: only http(s), never a scheme that launches an app. */
+export const EnvironmentPreviewOpenUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2048),
+  Schema.makeFilter((value) => {
+    try {
+      const { protocol } = new URL(value);
+      return protocol === "http:" || protocol === "https:";
+    } catch {
+      return false;
+    }
+  }),
+);
+
+export const EnvironmentPreviewOpenRequest = Schema.Struct({
+  threadId: ThreadId,
+  url: EnvironmentPreviewOpenUrl,
+});
+export type EnvironmentPreviewOpenRequest = typeof EnvironmentPreviewOpenRequest.Type;
+
+/** `"app"`: the page opened as a tab in the thread. `"system"`: no tab, so open it on the host. */
+export const EnvironmentPreviewOpenResult = Schema.Struct({ target: BrowserLinkTarget });
+export type EnvironmentPreviewOpenResult = typeof EnvironmentPreviewOpenResult.Type;
+
+class EnvironmentPreviewHttpApi extends HttpApiGroup.make("preview").add(
+  HttpApiEndpoint.post("open", "/api/preview/open", {
+    headers: OptionalBearerHeaders,
+    payload: EnvironmentPreviewOpenRequest,
+    success: EnvironmentPreviewOpenResult,
+    error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
@@ -985,6 +1030,9 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
   .add(
     HttpApiEndpoint.get("cloudKeys", "/api/voice/cloud/keys", {
       headers: OptionalBearerHeaders,
+      query: Schema.Struct({
+        warm: Schema.optionalKey(CloudSpeechProvider),
+      }),
       success: CloudSpeechKeys,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
@@ -1269,6 +1317,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
+  .add(EnvironmentPreviewHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)

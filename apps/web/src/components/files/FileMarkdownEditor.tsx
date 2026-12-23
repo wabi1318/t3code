@@ -27,9 +27,7 @@ import {
 } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 
-import { msg, T } from "gt-react";
-
-import { m } from "~/i18n/messages";
+import { msg, T, useMessages, type M } from "gt-react";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { observeResize } from "~/lib/observeResize";
@@ -288,11 +286,16 @@ class MarkdownBulletWidget extends WidgetType {
   constructor(
     readonly checked: boolean | null,
     readonly markerOffset: number,
+    readonly toggleLabel: string,
   ) {
     super();
   }
   override eq(other: MarkdownBulletWidget) {
-    return this.checked === other.checked && this.markerOffset === other.markerOffset;
+    return (
+      this.checked === other.checked &&
+      this.markerOffset === other.markerOffset &&
+      this.toggleLabel === other.toggleLabel
+    );
   }
   // チェック状態だけの変更で要素を差し替えると、次のキー入力の送り先を失う。
   override updateDOM(element: HTMLElement, _view: EditorView, previous: this) {
@@ -315,7 +318,7 @@ class MarkdownBulletWidget extends WidgetType {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = this.checked;
-      checkbox.setAttribute("aria-label", m(msg("Toggle task")));
+      checkbox.setAttribute("aria-label", this.toggleLabel);
       checkbox.addEventListener("change", () =>
         toggleMarkdownTask(view, this.markerOffset, checkbox.checked),
       );
@@ -329,6 +332,7 @@ function createDecorations(
   state: EditorState,
   items: ReturnType<typeof presentFileMarkdown>,
   store: ReturnType<typeof createPreviewStore>,
+  toggleLabel: string,
 ) {
   const ranges: Range<Decoration>[] = [];
   for (const item of items) {
@@ -361,7 +365,7 @@ function createDecorations(
                 ),
               }
             : item.kind === "bullet"
-              ? { widget: new MarkdownBulletWidget(item.checked, item.markerOffset) }
+              ? { widget: new MarkdownBulletWidget(item.checked, item.markerOffset, toggleLabel) }
               : {},
         ).range(item.from, item.to),
       );
@@ -372,6 +376,7 @@ function createDecorations(
 function createMarkdownState(
   text: string,
   store: ReturnType<typeof createPreviewStore>,
+  m: M,
   initialFocus = false,
 ) {
   const complexity = new WeakMap<object, boolean>();
@@ -388,6 +393,7 @@ function createMarkdownState(
         },
       ],
       store,
+      m(msg("Toggle task")),
     );
   const foldFrontmatter = (
     decorations: ReturnType<typeof Decoration.set>,
@@ -412,6 +418,7 @@ function createMarkdownState(
           complexity,
         ),
         store,
+        m(msg("Toggle task")),
       );
       const previewDocument = document.hasFootnotes && !initialFocus ? state.doc : null;
       const footnotePreview = previewDocument ? createFootnotePreview(state) : Decoration.none;
@@ -500,6 +507,7 @@ function createMarkdownState(
             complexity,
           ),
           store,
+          m(msg("Toggle task")),
         );
         const retained = blocks.update({
           filter: (from, to) => to < changed.from || from > changed.to,
@@ -566,6 +574,7 @@ function createMarkdownState(
         complexity,
       ),
       store,
+      m(msg("Toggle task")),
     );
   };
   const inline = ViewPlugin.fromClass(
@@ -653,6 +662,7 @@ export default function FileMarkdownEditor({
   updateOrigin,
   ...preview
 }: MarkdownEditorProps) {
+  const m = useMessages();
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const initial = useRef(text);
@@ -661,10 +671,13 @@ export default function FileMarkdownEditor({
   const [store] = useState(createPreviewStore);
   const entries = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const emitChange = useEffectEvent((contents: string) => onChange(contents));
+  const createState = useEffectEvent((source: string, initialFocus?: boolean) =>
+    createMarkdownState(source, store, m, initialFocus),
+  );
   const mountEditor = useEffectEvent(
     (element: HTMLElement) =>
       new EditorView({
-        state: createMarkdownState(initial.current, store),
+        state: createState(initial.current),
         parent: element,
         dispatchTransactions(transactions, view) {
           view.update(transactions);
@@ -731,7 +744,7 @@ export default function FileMarkdownEditor({
   useLayoutEffect(() => {
     const view = editor.current;
     if (view && updateOrigin !== editorOrigin && text !== readMarkdownSource(view.state)) {
-      const next = createMarkdownState(text, store, view.hasFocus);
+      const next = createState(text, view.hasFocus);
       const previousFrontmatterEnd = view.state.field(fileMarkdownFrontmatter);
       const editingFrontmatter =
         view.hasFocus &&
@@ -749,7 +762,7 @@ export default function FileMarkdownEditor({
       // 外部更新を取り消して古い本文に戻さないよう、履歴も新しい本文へ切り替える。
       view.setState(next.update({ selection }).state);
     }
-  }, [text, store, editorOrigin, updateOrigin]);
+  }, [text, editorOrigin, updateOrigin]);
   return (
     <div className="file-markdown-editor mx-auto w-full max-w-4xl px-6 py-5">
       <div ref={parent} />

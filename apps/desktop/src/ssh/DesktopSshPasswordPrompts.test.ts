@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -94,25 +95,18 @@ function makeTestWindow(
 }
 
 function layerElectronWindow(window: ReturnType<typeof makeTestWindow>["window"]) {
-  return Layer.succeed(
+  return Layer.effect(
     ElectronWindow.ElectronWindow,
-    ElectronWindow.ElectronWindow.of({
-      create: () => Effect.die("unexpected BrowserWindow creation"),
-      appWindowFor: () => Effect.die("unexpected app window read"),
-      main: Effect.succeedSome(window as Electron.BrowserWindow),
-      currentMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
-      focusedMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
-      focusedAppWindow: Effect.succeedSome(window as Electron.BrowserWindow),
-      setMain: () => Effect.void,
-      clearMain: () => Effect.void,
-      prepareReveal: () => Effect.succeed(false),
-      reveal: () => Effect.void,
-      sendToOtherAppWindows: () => Effect.void,
-      sendAll: () => Effect.void,
-      destroyAll: Effect.void,
-      syncAllAppearance: () => Effect.void,
-    }),
-  );
+    Effect.map(ElectronWindow.make, (base) =>
+      ElectronWindow.ElectronWindow.of({
+        ...base,
+        main: Effect.succeedSome(window as Electron.BrowserWindow),
+        currentMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
+        focusedMainOrFirst: Effect.succeedSome(window as Electron.BrowserWindow),
+        focusedAppWindow: Effect.succeedSome(window as Electron.BrowserWindow),
+      }),
+    ),
+  ).pipe(Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")));
 }
 
 function layer(window: ReturnType<typeof makeTestWindow>["window"]) {

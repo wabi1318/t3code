@@ -17,10 +17,10 @@ import {
   toggleSelection,
 } from "@t3tools/client-runtime/pull-request-selection";
 import { CheckIcon, RefreshCwIcon, UserPlusIcon } from "lucide-react";
-import { msg, useGT, useMessages } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { type MessageResolver } from "~/i18n/messages";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
@@ -74,6 +74,7 @@ function useSendReviewerRequest(environmentId: EnvironmentId, reference: PullReq
       },
     });
     if (result._tag === "Success") return true;
+    const m = await getMessages();
     const logins = people.map((person) => person.login).join(", ");
     toastManager.add({
       type: "error",

@@ -1,4 +1,5 @@
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
   OrchestrationV2ThreadBoundedSnapshot,
@@ -178,12 +179,14 @@ export const layer = HttpApiBuilder.group(
         >[1]["anchorThreadId"],
         deferWork: boolean | DeferredWorkMode = false,
         pruneOffWindowMessages = false,
+        detachPrompt = false,
       ) {
         return yield* threadManagement
           .getThreadSnapshotWindow(threadId, {
             rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
             deferWork,
             pruneOffWindowMessages,
+            detachPrompt,
             userTurnLimit:
               anchorItemId === undefined
                 ? THREAD_HISTORY_PAGE_POLICY.maxUserTurns
@@ -248,6 +251,27 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "threadContext",
+        Effect.fn("environment.orchestration.threadContext")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
+          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* requireEnvironmentScope(AuthFilesystemReadScope);
+          return yield* threadManagement.getThreadContext(args.params.threadId).pipe(
+            traceLocalHandlerWork,
+            Effect.catch(
+              Effect.fnUntraced(function* (error) {
+                if (isThreadNotFound(error))
+                  return yield* failEnvironmentNotFound("thread_not_found");
+                return yield* failEnvironmentInternal(
+                  "orchestration_thread_snapshot_failed",
+                  error,
+                );
+              }),
+            ),
+          );
+        }),
+      )
+      .handle(
         "threadTranscript",
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
@@ -289,11 +313,13 @@ export const layer = HttpApiBuilder.group(
             undefined,
             deferWork ? (args.query.deferTurns === "1" ? "turn" : true) : false,
             pruneOffWindowMessages,
+            args.query.historyGap === "1",
           ).pipe(traceLocalHandlerWork);
           const bounded = buildBoundedThreadProjection({
             projection: snapshot.projection,
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
+            detachedPrompt: snapshot.detachedPrompt,
           });
           const payload = {
             snapshotSequence: snapshot.snapshotSequence,

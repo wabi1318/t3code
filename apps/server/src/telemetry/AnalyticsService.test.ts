@@ -173,6 +173,37 @@ const sendFor = (
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+  it.effect.each([true, false])("refreshes the cached desktop telemetry setting %s", (cached) =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = {
+        T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
+        T3CODE_TELEMETRY_ENABLED: String(cached),
+      };
+      const batches = yield* sendFor(
+        0,
+        respondWithStatus(204),
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.record("test.before-discovery");
+          yield* analytics.flush;
+          env.T3CODE_TELEMETRY_ENABLED = "false";
+          delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+          yield* analytics.record("test.opted-out");
+          yield* analytics.flush;
+          delete env.T3CODE_TELEMETRY_ENABLED;
+          yield* analytics.record("test.allowed");
+          yield* analytics.flush;
+        }),
+        undefined,
+        { T3CODE_TELEMETRY_ENABLED: cached },
+      ).pipe(Effect.provideService(HostProcess.Environment, env));
+      assert.deepEqual(
+        batches.flat().map((event) => event.event),
+        [],
+      );
+    }),
+  );
+
   it.effect("sends nothing unless telemetry and an ingest endpoint are both configured", () =>
     Effect.gen(function* () {
       const unset = yield* sendFor(0, respondWithStatus(204), recordTwentyEvents, undefined, {

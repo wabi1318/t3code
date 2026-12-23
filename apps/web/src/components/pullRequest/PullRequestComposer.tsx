@@ -32,6 +32,7 @@ import {
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { pullRequestReviewOutcomeLabel } from "./pullRequestPresentation";
 
 export type PullRequestComposerRequest =
   | { mode: "comment" }
@@ -86,19 +87,26 @@ export function PullRequestReviewMenu({
       ref={anchor}
       size="xs"
       variant="outline"
-      aria-label={label}
       onClick={verdicts.length === 0 ? () => onOpen({ mode: "comment" }) : undefined}
     >
       {approved ? (
-        <CheckIcon aria-hidden className="size-3.5 text-success-foreground" />
+        <CheckIcon
+          role="img"
+          aria-label={pullRequestReviewOutcomeLabel("approved", resolve)}
+          className="size-3.5 text-success-foreground"
+        />
       ) : (
         <MessageSquareIcon aria-hidden className="size-3.5" />
       )}
-      <span className="@max-[34rem]/pr-header:hidden">{label}</span>
+      <span className="@max-[34rem]/pr-header:sr-only">{label}</span>
       {pendingCount > 0 ? (
         <span className="tabular-nums">({pendingCount})</span>
       ) : hasDraft ? (
-        <span className="size-1.5 rounded-full bg-info" />
+        <span
+          role="img"
+          aria-label={gt({ context: "unsent text" })`Draft`}
+          className="size-1.5 rounded-full bg-info"
+        />
       ) : null}
       {verdicts.length > 0 ? <ChevronDownIcon aria-hidden className="size-3" /> : null}
     </Button>

@@ -1,7 +1,18 @@
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { heldPullRequestListEntriesAtom } from "@t3tools/client-runtime/state/pull-requests";
+import {
+  type EnvironmentPullRequestEntry,
+  type MergedPullRequestList,
+  sortPullRequestsByRecency,
+  rememberPullRequestHosts,
+  resetPullRequestHosts,
+  type PullRequestHostRead,
+} from "@t3tools/client-runtime/pull-request-list-merge";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  pullRequestAuthenticationSettingsProvider,
+  sourceControlClients,
+} from "@t3tools/client-runtime/source-control-clients";
 import {
   applyPullRequestFilterChange,
   pullRequestMenuFilters,
@@ -27,7 +38,7 @@ import type {
   PullRequestSummary,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -44,8 +55,6 @@ import {
   pullRequestStatsRefreshBatches,
   pullRequestStatsRequestBatches,
   retainVisiblePullRequestStatsBatches,
-  type EnvironmentPullRequestEntry,
-  type MergedPullRequestList,
   type PullRequestDiffStats,
   type PullRequestStatsBatch,
   type PullRequestStatsPolicy,
@@ -55,7 +64,6 @@ import {
   pullRequestOverrideAfterAction,
   reusePullRequestEntries,
   settlePullRequestOverrides,
-  comparePullRequestsByRecency,
   largestPullRequestReadCount,
   samePullRequestListCursors,
 } from "./pullRequestList.logic";
@@ -139,11 +147,6 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { pullRequestLinkPanelTarget } from "~/lib/openPullRequestLink";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
-import {
-  rememberPullRequestHosts,
-  resetPullRequestHosts,
-  type PullRequestHostRead,
-} from "./pullRequestProjectAssignment.logic";
 
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "../chat/composerFocusRedirect";
 
@@ -199,6 +202,12 @@ function usePendingListEntries(
         const [row] = AsyncResult.getOrElse(get(reader), () => []);
         return row === undefined ? [] : [withObservedMergeability(get, entry.environmentId, row)];
       }),
+    ).pipe(
+      // A detail answer records an observation for its row; unchanged rows must not re-render the page.
+      Atom.withEquality(
+        (previous: ReadonlyArray<EnvironmentPullRequestEntry>, next) =>
+          previous.length === next.length && previous.every((row, index) => row === next[index]),
+      ),
     ),
   );
 }
@@ -673,10 +682,7 @@ export function PullRequestsPage() {
     } else if (sentCursors !== null) {
       const held = new Set(ordered.entries.map(pullRequestEntryKey));
       const arrived = answered.entries.filter((entry) => !held.has(pullRequestEntryKey(entry)));
-      const appended = rankPullRequestMatches(
-        arrived.toSorted(comparePullRequestsByRecency),
-        sentParsed.text,
-      );
+      const appended = rankPullRequestMatches(sortPullRequestsByRecency(arrived), sentParsed.text);
       setOrdered({ key: filterKey, source: answered, entries: [...ordered.entries, ...appended] });
     } else {
       setOrdered({
@@ -1363,6 +1369,9 @@ export function PullRequestsPage() {
   const listError = listQuery.error
     ? `${environmentLabels.get(listQuery.error.environmentId) || gt`Environment`}: ${listQuery.error.message}`
     : null;
+  const settingsEnvironmentId = pullRequestAuthenticationSettingsProvider(listQuery.error?.failure)
+    ? listQuery.error?.environmentId
+    : undefined;
   const carriedToNothing =
     shownCount === 0 &&
     typedQuery.length === 0 &&
@@ -1381,6 +1390,7 @@ export function PullRequestsPage() {
       ) : listError && shownCount === 0 ? (
         <PullRequestsUnavailableState
           error={listError}
+          {...(settingsEnvironmentId === undefined ? {} : { settingsEnvironmentId })}
           refreshing={listQuery.isPending}
           onRetry={listQuery.retry}
         />
@@ -1426,9 +1436,22 @@ export function PullRequestsPage() {
       {listError && shownCount > 0 ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
           <span>{gt`${{ error: listError }} Showing the last pull requests loaded.`}</span>
-          <Button size="xs" variant="outline" onClick={listQuery.retry}>
-            <T>Retry</T>
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            {settingsEnvironmentId ? (
+              <Button
+                size="xs"
+                variant="outline"
+                render={
+                  <Link to="/settings/source-control" search={{ machine: settingsEnvironmentId }} />
+                }
+              >
+                {gt`Open settings`}
+              </Button>
+            ) : null}
+            <Button size="xs" variant="outline" onClick={listQuery.retry}>
+              <T>Retry</T>
+            </Button>
+          </div>
         </div>
       ) : null}
       {listData?.truncated && entries.length > 0 ? (
@@ -1633,6 +1656,16 @@ export function PullRequestsPage() {
     if (!event.repeat) void copyActiveReference(target, { notifySuccess: true });
   });
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
+  const closeActiveSurfaceFromShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const activeSurface = rightPanelState.isOpen
+      ? (selectedPullRequestSurface ?? selectedFile)
+      : null;
+    if (activeSurface === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && !rightPanelTabsRef.current?.closeSelectedTabs())
+      closeSurfaces([activeSurface]);
+  });
   const toggleRightPanelFromShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!rightPanelAvailable) return;
     event.preventDefault();
@@ -1656,6 +1689,7 @@ export function PullRequestsPage() {
       const isCloseOrToggle = command === "rightPanel.close" || command === "rightPanel.toggle";
       if (isCloseOrToggle && document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
         return;
+      if (command === "rightPanel.close") closeActiveSurfaceFromShortcut(event);
       if (command === "rightPanel.toggle") toggleRightPanelFromShortcut(event);
       if (command === "rightPanel.toggleMaximized") toggleRightPanelMaximizedFromShortcut(event);
       if (command === "thread.copyReference") copyPullRequestFromShortcut(event);

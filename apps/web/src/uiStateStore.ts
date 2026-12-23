@@ -1,5 +1,5 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { PullRequestMergeMethod } from "@t3tools/contracts";
+import { EnvironmentId, PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
@@ -8,6 +8,7 @@ import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state
 import { acquireSharedLock } from "./lib/sharedLock";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
+const isEnvironmentId = Schema.is(EnvironmentId);
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
   "t3code:renderer-state:v7",
@@ -31,6 +32,7 @@ export interface PersistedUiState {
   defaultAdvertisedEndpointKey?: string | null;
   sidebarProjectScopeKey?: string | null;
   sidebarProjectScopeKeys?: string[];
+  sidebarExcludedEnvironmentIds?: string[];
   pullRequestMergeMethod?: string;
 }
 
@@ -38,6 +40,7 @@ export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
   sidebarProjectScopeKeys: string[];
+  sidebarExcludedEnvironmentIds: EnvironmentId[];
 }
 
 export interface UiThreadState {
@@ -59,6 +62,7 @@ const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
+  sidebarExcludedEnvironmentIds: [],
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
@@ -144,6 +148,9 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     projectOrder,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
+    sidebarExcludedEnvironmentIds: sanitizeStringArray(parsed.sidebarExcludedEnvironmentIds).filter(
+      isEnvironmentId,
+    ),
     sidebarProjectScopeKeys: sanitizeStringArray(
       parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
     ),
@@ -153,7 +160,14 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
   };
 }
 
-/** The stored state, or null when the stored JSON is malformed. */
+function decodePersistedState(raw: string): UiState {
+  try {
+    return parsePersistedState(JSON.parse(raw) as PersistedUiState);
+  } catch {
+    return initialState;
+  }
+}
+
 function readStoredUiState(): UiState | null {
   if (typeof window === "undefined") {
     return initialState;
@@ -166,11 +180,11 @@ function readStoredUiState(): UiState | null {
         if (!legacyRaw) {
           continue;
         }
-        return parsePersistedState(JSON.parse(legacyRaw) as PersistedUiState);
+        return decodePersistedState(legacyRaw);
       }
       return initialState;
     }
-    return parsePersistedState(JSON.parse(raw) as PersistedUiState);
+    return decodePersistedState(raw);
   } catch {
     return null;
   }
@@ -193,6 +207,7 @@ export function persistState(state: UiState): boolean {
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
+        sidebarExcludedEnvironmentIds: state.sidebarExcludedEnvironmentIds,
         // Older clients read only this field.
         sidebarProjectScopeKey:
           state.sidebarProjectScopeKeys.length === 1
@@ -201,18 +216,25 @@ export function persistState(state: UiState): boolean {
         pullRequestMergeMethod: state.pullRequestMergeMethod,
       } satisfies PersistedUiState),
     );
-    if (!legacyKeysCleanedUp) {
+  } catch {
+    return false;
+  }
+  if (!legacyKeysCleanedUp) {
+    try {
       legacyKeysCleanedUp = true;
       for (const legacyKey of LEGACY_PERSISTED_STATE_KEYS) {
         window.localStorage.removeItem(legacyKey);
       }
-    }
-    return true;
-  } catch {
-    return false;
+    } catch {}
   }
+  return true;
 }
 
+function advancesVisit(previous: string | undefined, visitedAt: string): boolean {
+  const visitedAtMs = Date.parse(visitedAt);
+  const previousMs = previous ? Date.parse(previous) : NaN;
+  return Number.isFinite(visitedAtMs) && (!Number.isFinite(previousMs) || visitedAtMs > previousMs);
+}
 type UiStateChange = (state: UiState) => UiState;
 
 // Windows and tabs share one stored entry, so each saves its own changes as operations replayed
@@ -358,17 +380,7 @@ const debouncedSaveUiState = new Debouncer(
 );
 
 export function markThreadVisited(state: UiState, threadId: string, visitedAt: string): UiState {
-  const visitedAtMs = Date.parse(visitedAt);
-  if (!Number.isFinite(visitedAtMs)) {
-    return state;
-  }
-  const previousVisitedAt = state.threadLastVisitedAtById[threadId];
-  const previousVisitedAtMs = previousVisitedAt ? Date.parse(previousVisitedAt) : NaN;
-  if (
-    Number.isFinite(previousVisitedAtMs) &&
-    Number.isFinite(visitedAtMs) &&
-    previousVisitedAtMs >= visitedAtMs
-  ) {
+  if (!advancesVisit(state.threadLastVisitedAtById[threadId], visitedAt)) {
     return state;
   }
   return {

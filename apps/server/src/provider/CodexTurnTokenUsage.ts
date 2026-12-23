@@ -15,7 +15,9 @@ interface CodexTurnTokenUsageAccumulator {
   cacheCreationTokens: number | undefined;
   outputTokens: number;
   reasoningTokens: number;
-  observed: boolean;
+  modelRoundTrips: number;
+  firstInputTokens?: number;
+  lastInputTokens?: number;
   hasSubagents: boolean;
 }
 
@@ -59,7 +61,7 @@ export function getCodexTurnAccumulator(
     cacheCreationTokens: 0,
     outputTokens: 0,
     reasoningTokens: 0,
-    observed: false,
+    modelRoundTrips: 0,
     hasSubagents: false,
   };
   state.byTurnId.set(turnId, created);
@@ -111,7 +113,7 @@ export function accumulateCodexTurnTokenUsage(
     // recorded usage, a lower total from another turn is stale, not a reset of the current turn.
     if (
       state.activeTurnId !== undefined &&
-      state.byTurnId.get(state.activeTurnId)?.observed &&
+      state.byTurnId.get(state.activeTurnId)?.modelRoundTrips &&
       state.baseline !== undefined &&
       codexCountersRegressed(state.baseline, current)
     ) {
@@ -135,7 +137,9 @@ export function accumulateCodexTurnTokenUsage(
     delta.outputTokens > 0 ||
     delta.reasoningTokens > 0
   ) {
-    accumulator.observed = true;
+    accumulator.modelRoundTrips++;
+    accumulator.firstInputTokens ??= usage.last.inputTokens;
+    accumulator.lastInputTokens = usage.last.inputTokens;
   }
   accumulator.inputTokens += delta.inputTokens;
   accumulator.cachedInputTokens += delta.cachedInputTokens;
@@ -155,11 +159,21 @@ export function completeCodexTurnTokenUsage(
   completed: boolean,
   model?: string,
 ): TurnTokenUsage {
-  const usage = state.byTurnId.get(turnId);
+  const usage = codexTurnUsageSnapshot(state, turnId, completed, model);
   state.byTurnId.delete(turnId);
   if (state.activeTurnId === turnId) state.activeTurnId = undefined;
+  return usage;
+}
+
+export function codexTurnUsageSnapshot(
+  state: CodexTurnTokenUsageState,
+  turnId: string,
+  completed = false,
+  model?: string,
+): TurnTokenUsage {
+  const usage = state.byTurnId.get(turnId);
   const models = model === undefined ? {} : { models: [model] };
-  if (!usage?.observed) {
+  if (!usage?.modelRoundTrips) {
     return {
       usageStatus: "unavailable",
       usageScope: "main_agent",
@@ -172,6 +186,9 @@ export function completeCodexTurnTokenUsage(
   return {
     usageStatus: completed ? "complete" : "partial",
     usageScope: "main_agent",
+    modelRoundTrips: usage.modelRoundTrips,
+    firstInputTokens: usage.firstInputTokens,
+    lastInputTokens: usage.lastInputTokens,
     inputTokens: usage.inputTokens,
     cachedInputTokens: Math.min(usage.inputTokens, usage.cachedInputTokens),
     ...(usage.cacheCreationTokens !== undefined

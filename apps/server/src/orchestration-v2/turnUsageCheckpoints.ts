@@ -1,10 +1,7 @@
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Equal from "effect/Equal";
 
-type TurnUpdate = Extract<
-  ProviderAdapter.ProviderAdapterV2Event,
-  { type: "provider_turn.updated" }
->;
+type TurnUpdate = Extract<ProviderAdapter.ProviderAdapterEvent, { type: "provider_turn.updated" }>;
 const CHECKPOINT_MS = 10_000;
 
 // Only the root turn of one live attempt. Native children have independent
@@ -38,7 +35,11 @@ export function makeTurnUsageCheckpoints() {
         turn.tokenUsage &&
         previous?.tokenUsage &&
         now < deadline &&
-        Equal.equals({ ...turn, tokenUsage: previous.tokenUsage }, previous)
+        // Blank both sides: Equal treats a missing key and an undefined one as different.
+        Equal.equals(
+          { ...turn, tokenUsage: undefined, turnTokenUsage: undefined },
+          { ...previous, tokenUsage: undefined, turnTokenUsage: undefined },
+        )
       ) {
         pending = event;
         return { hold: true };

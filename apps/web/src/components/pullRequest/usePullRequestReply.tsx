@@ -6,11 +6,10 @@ import type {
   PullRequestRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { ReplyIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { m } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -29,7 +28,12 @@ interface ReplyTarget {
   scope: string;
   comment: PullRequestComment;
   threadId: string;
+  draft: string;
 }
+
+// Closing the dialog keeps the text, like the reply box in the Code tab.
+const unsentReplies = new Map<string, string>();
+const unsentReplyKey = (scope: string, threadId: string) => JSON.stringify([scope, threadId]);
 
 // The dialog belongs to the tab so virtualizing a timeline row cannot drop a draft.
 export function usePullRequestReply({
@@ -46,6 +50,7 @@ export function usePullRequestReply({
   onRefresh: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [target, setTarget] = useState<ReplyTarget | null>(null);
   const [sending, setSending] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -59,7 +64,14 @@ export function usePullRequestReply({
 
   const replyButtonFor: ReplyButtonFor = (comment, threadId) =>
     canReply && threadId !== undefined ? (
-      <Button size="xs" variant="ghost" onClick={() => setTarget({ scope, comment, threadId })}>
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          const draft = unsentReplies.get(unsentReplyKey(scope, threadId)) ?? "";
+          setTarget({ scope, comment, threadId, draft });
+        }}
+      >
         <ReplyIcon className="size-3.5" />
         <T context="verb, button">Reply</T>
       </Button>
@@ -70,7 +82,8 @@ export function usePullRequestReply({
     return { replyButtonFor, replyDialog: null };
   }
 
-  const { comment, threadId } = target;
+  const { comment, threadId, draft } = target;
+  const draftKey = unsentReplyKey(scope, threadId);
   const send = async (text: string) => {
     const body = text.trim();
     if (sending || !body) return;
@@ -81,6 +94,7 @@ export function usePullRequestReply({
       toastManager.add({ type: "error", title: m(msg("Reply could not be posted")) });
       return;
     }
+    unsentReplies.delete(draftKey);
     setTarget((current) => (current === target ? null : current));
     onRefresh();
   };
@@ -103,7 +117,7 @@ export function usePullRequestReply({
         </DialogHeader>
         <DialogPanel>
           <PullRequestMarkdownEditor
-            value=""
+            value={draft}
             textareaRef={textarea}
             cwd={detail.workspaceRoot}
             environmentId={environmentId}
@@ -114,6 +128,10 @@ export function usePullRequestReply({
             mode="reply"
             onCancel={() => setTarget(null)}
             onSave={(body) => void send(body)}
+            onDraftChange={(text) => {
+              if (text) unsentReplies.set(draftKey, text);
+              else unsentReplies.delete(draftKey);
+            }}
           />
         </DialogPanel>
       </DialogPopup>

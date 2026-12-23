@@ -241,11 +241,23 @@ export function createWorkspaceFocusController(doc: Document) {
         : areas.find((element) => element.dataset.workspaceArea === name);
     if (!area) return false;
     const surface = area.querySelector<HTMLElement>("[data-right-panel-surface-content]");
+    const activeNodes = surface
+      ? Array.from(surface.childNodes).flatMap((node) =>
+          node instanceof Element && node.hasAttribute("data-right-panel-kept-surface")
+            ? node.hasAttribute("inert")
+              ? []
+              : Array.from(node.childNodes)
+            : [node],
+        )
+      : null;
     // A lazy surface's Suspense fallback is empty. Wait for its content instead
     // of claiming focus on the tab strip before the useful controls mount.
-    if (surface && !surface.hasChildNodes()) return false;
+    if (activeNodes?.length === 0) return false;
     if (surface && !restore && !selector) {
-      const content = surface.querySelector<HTMLElement>("[data-file-preview-content]") ?? surface;
+      const content =
+        Array.from(surface.querySelectorAll<HTMLElement>("[data-file-preview-content]")).find(
+          isWorkspaceElementVisible,
+        ) ?? surface;
       const waitsForComposer =
         surface.dataset.rightPanelSurfaceKind === "thread" &&
         !surface.querySelector('[data-side-thread-composer="read-only"]');
@@ -277,7 +289,7 @@ export function createWorkspaceFocusController(doc: Document) {
       content.focus({ preventScroll: true });
       return doc.activeElement === content;
     }
-    if (!selector && surface?.contains(doc.activeElement)) return true;
+    if (!selector && activeNodes?.some((node) => node.contains(doc.activeElement))) return true;
     if (selector) {
       const target = area.querySelector<HTMLElement>(selector);
       if (!target || !isWorkspaceElementVisible(target)) return false;
@@ -374,7 +386,13 @@ export function createWorkspaceFocusController(doc: Document) {
     // Removal fires focusout while the row is still laid out, so its list and place are known.
     const list = scrollingAncestors(lost)[0];
     const lostTop = lost.getBoundingClientRect().top;
-    requestAnimationFrame(() => {
+    const attempt = () => {
+      // A requested area is still loading. Focus parked elsewhere would read as the user's
+      // choice, so recovery waits for the request to give up.
+      if (pending) {
+        deferredRecovery = attempt;
+        return;
+      }
       if (
         doc.activeElement !== doc.body ||
         !doc.hasFocus() ||
@@ -426,7 +444,8 @@ export function createWorkspaceFocusController(doc: Document) {
         // A dialog without a tabindex cannot take focus.
         if (doc.activeElement !== dialog) focus("content");
       }
-    });
+    };
+    requestAnimationFrame(attempt);
   };
   doc.addEventListener("focusout", recover);
 
@@ -436,15 +455,14 @@ export function createWorkspaceFocusController(doc: Document) {
   let frame = 0;
   let deadline = 0;
   let cancelOnInput = false;
+  let deferredRecovery: (() => void) | undefined;
   const tryFocus = () => {
     if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
   };
-  const observer = new MutationObserver(() => {
-    tryFocus();
-    if (pending) schedule();
-  });
+  const observer = new MutationObserver(() => schedule());
   const cancelRequest = () => {
     pending = undefined;
+    deferredRecovery = undefined;
     cancelOnInput = false;
     observer.disconnect();
     cancelAnimationFrame(frame);
@@ -452,12 +470,12 @@ export function createWorkspaceFocusController(doc: Document) {
   };
   const schedule = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      tryFocus();
-    });
+    frame = requestAnimationFrame(tryFocus);
   };
   const request = (target: WorkspaceFocusTarget) => {
+    const recovery = deferredRecovery;
     cancelRequest();
+    deferredRecovery = recovery;
     pending = target;
     // The key or click that made the request may still be propagating.
     queueMicrotask(() => {
@@ -469,7 +487,11 @@ export function createWorkspaceFocusController(doc: Document) {
       attributes: true,
       attributeFilter: ["inert", "aria-hidden", "data-workspace-unavailable"],
     });
-    deadline = window.setTimeout(cancelRequest, 2000);
+    deadline = window.setTimeout(() => {
+      const recovery = deferredRecovery;
+      cancelRequest();
+      recovery?.();
+    }, 2000);
     schedule();
   };
   const onUserInput = () => {

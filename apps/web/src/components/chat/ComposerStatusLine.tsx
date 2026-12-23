@@ -5,7 +5,7 @@ import {
   type PromptCacheUsage,
 } from "@t3tools/client-runtime/state/context-window";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { Fragment, useState } from "react";
 
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -52,6 +52,8 @@ export function ComposerStatusLine(props: {
   contextWindow: ContextWindowSnapshot | null;
   promptCacheUsage: PromptCacheUsage | null;
   turns: number;
+  /** Older turns are not loaded, so the count is a lower bound. */
+  hasUnloadedTurns: boolean;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -79,19 +81,24 @@ export function ComposerStatusLine(props: {
         : null;
   const context =
     contextWindow === null
-      ? "ctx n/a"
+      ? gt`ctx n/a`
       : contextWindow.maxTokens != null && contextWindow.usedPercentage !== null
         ? `ctx ${formatContextWindowTokens(contextWindow.maxTokens, locale)} ${contextWindow.usedPercentage.toFixed(1)}%`
-        : `ctx ${formatContextWindowTokens(contextWindow.usedTokens, locale)} used`;
+        : gt`ctx ${{ tokens: formatContextWindowTokens(contextWindow.usedTokens, locale) }} used`;
+  const turns = props.hasUnloadedTurns
+    ? gt`${{ count: props.turns }}+ turns`
+    : gt`${plural({ count: props.turns }, { one: "1 turn", other: part`${{ count: props.turns }} turns` })}`;
   const entries: ReadonlyArray<
     readonly [key: string, text: string | null, warning?: boolean | undefined]
   > = [
     ["harness", props.harness],
     ["context", context],
-    ["cache", `cache hit ${cacheHit === null ? "n/a" : `${Math.round(cacheHit)}%`}`],
-    // The next turn after expiry re-reads the whole conversation at full price.
+    [
+      "cache",
+      cacheHit === null ? gt`cache hit n/a` : gt`cache hit ${{ percent: Math.round(cacheHit) }}%`,
+    ],
     ["prompt-cache", promptCache, expired],
-    ["turns", `${props.turns} ${props.turns === 1 ? "turn" : "turns"}`],
+    ["turns", turns],
   ];
   const parts = entries.flatMap(([key, text, warning]) =>
     text ? [[key, text, warning === true] as const] : [],
@@ -100,7 +107,7 @@ export function ComposerStatusLine(props: {
   return (
     <div
       data-chat-composer-status-line="true"
-      className="hidden min-w-0 items-center gap-2 overflow-hidden px-4 pt-1.5 font-mono text-2xs text-muted-foreground tabular-nums sm:flex"
+      className="hidden min-w-0 items-center gap-2 overflow-hidden px-4 pt-1 pb-2 font-mono text-2xs text-muted-foreground tabular-nums sm:flex"
     >
       {parts.map(([key, text, warning], index) => (
         <Fragment key={key}>
