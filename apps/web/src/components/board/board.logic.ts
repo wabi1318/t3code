@@ -1,4 +1,7 @@
+import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
+import { resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
@@ -8,6 +11,13 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
+import {
+  CommandId,
+  type MessageId,
+  type ModelSelection,
+  type RuntimeMode,
+  type ServerProvider,
+} from "@t3tools/contracts";
 
 import { threadHasStarted } from "../../lib/chatThreadActions";
 
@@ -69,6 +79,81 @@ export function threadPlanReady(thread: EnvironmentThreadShell): boolean {
 /** A note saved for later: a thread nobody has sent a message in yet. */
 export function threadNotStarted(thread: EnvironmentThreadShell): boolean {
   return thread.latestUserMessageAt === null && !threadHasStarted(thread);
+}
+
+/** A note in Later, set aside with no wake time, that nobody has sent yet. */
+export function isStartableLaterNote(
+  thread: EnvironmentThreadShell,
+  options: { readonly now: string },
+): boolean {
+  const title = thread.title.trim();
+  return (
+    thread.snoozedUntil != null &&
+    isIndefiniteSnooze(thread.snoozedUntil) &&
+    effectiveSnoozed(thread, options) &&
+    threadNotStarted(thread) &&
+    title.length > 0 &&
+    title !== "New thread" &&
+    !/ thread \d+$/u.test(title)
+  );
+}
+
+export interface LaterNoteStart {
+  readonly messageId: MessageId;
+  readonly createdAt: string;
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  /** Set when the project's new threads start in their own worktree. */
+  readonly worktree: {
+    readonly projectCwd: string;
+    /** Required for a Git checkout. */
+    readonly baseBranch?: string;
+    /** The base a plain folder's tracked repositories start from; it gives way to `baseBranch`. */
+    readonly plainProjectBaseBranch?: string;
+    readonly startFromOrigin: boolean;
+  } | null;
+}
+
+/**
+ * Sends a Later note as its thread's first message. The note's title is the whole note, the only
+ * copy other devices have, so that is the text. Sending it wakes the thread.
+ */
+export function buildLaterNoteStartInput(
+  thread: Pick<EnvironmentThreadShell, "id" | "projectId" | "title" | "interactionMode">,
+  start: LaterNoteStart,
+): StartThreadTurnInput {
+  return {
+    // Same command for every device so the server's command receipt makes a second Start a replay.
+    commandId: CommandId.make(`later-note-start:${thread.id}`),
+    threadId: thread.id,
+    message: { messageId: start.messageId, role: "user", text: thread.title, attachments: [] },
+    modelSelection: start.modelSelection,
+    // Equal to the title, so the server retitles the thread from its first message as usual
+    // instead of keeping the whole note as a title someone chose.
+    titleSeed: thread.title,
+    runtimeMode: start.runtimeMode,
+    interactionMode: thread.interactionMode,
+    dispatchMode: "start",
+    ...(start.worktree === null
+      ? {}
+      : {
+          bootstrap: {
+            existingThread: { projectId: thread.projectId, title: thread.title },
+            prepareWorktree: {
+              projectCwd: start.worktree.projectCwd,
+              ...(start.worktree.baseBranch === undefined
+                ? {}
+                : { baseBranch: start.worktree.baseBranch }),
+              ...(start.worktree.plainProjectBaseBranch
+                ? { plainProjectBaseBranch: start.worktree.plainProjectBaseBranch }
+                : {}),
+              ...(start.worktree.startFromOrigin ? { startFromOrigin: true } : {}),
+            },
+            runSetupScript: true,
+          },
+        }),
+    createdAt: start.createdAt,
+  };
 }
 
 export function partitionBoardThreads(
@@ -158,6 +243,24 @@ export function resolveBoardStartTarget<Project>(input: {
   if (project === undefined) return { _tag: "no-project" };
   if (input.isRefused(project)) return { _tag: "forbidden", project };
   return { _tag: usable(project) ? "ready" : "offline", project };
+}
+
+/** Whether the thread's provider advertises `/compact` for this thread's workspace. */
+export function threadSupportsCompaction(input: {
+  readonly thread: Pick<EnvironmentThreadShell, "modelSelection" | "worktreePath">;
+  readonly project: Pick<EnvironmentProject, "workspaceRoot"> | null;
+  readonly providers: ReadonlyArray<ServerProvider>;
+}): boolean {
+  const cwd = input.thread.worktreePath ?? input.project?.workspaceRoot ?? null;
+  const provider = input.providers.find(
+    (candidate) => candidate.instanceId === input.thread.modelSelection.instanceId,
+  );
+  return (
+    provider !== undefined &&
+    provider.enabled &&
+    provider.availability !== "unavailable" &&
+    resolveProviderSlashCommandsForCwd(provider, cwd).some((command) => command.name === "compact")
+  );
 }
 
 export function matchesBoardQuery(

@@ -19,6 +19,7 @@ import {
   CheckIcon,
   GitBranchIcon,
   PencilLineIcon,
+  PlayIcon,
   Undo2Icon,
 } from "lucide-react";
 import { memo, useState } from "react";
@@ -37,6 +38,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  isStartableLaterNote,
   threadNotStarted,
   threadPlanReady,
   threadRunFailed,
@@ -163,7 +165,11 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
   ) => void;
   /** Sets the thread aside until the user brings it back. */
   readonly onLater: (threadRef: ScopedThreadRef) => void;
+  /** A save for later request for this thread is compacting first. */
+  readonly laterPending: boolean;
   readonly onWake: (threadRef: ScopedThreadRef) => void;
+  /** Sends a note in Later to its agent. */
+  readonly onStart: (threadRef: ScopedThreadRef) => void;
 }) {
   const { thread, column, providerEntry, now } = props;
   const gt = useGT();
@@ -198,8 +204,13 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
   // Offered only if it holds through the whole minute, since the click checks the exact time.
   const minuteEnd = new Date(Date.parse(now) + MINUTE_MS - 1).toISOString();
   const showSnooze =
-    canOperate && !setAside && canSnooze(thread, { now }) && canSnooze(thread, { now: minuteEnd });
+    canOperate &&
+    !setAside &&
+    !props.laterPending &&
+    canSnooze(thread, { now }) &&
+    canSnooze(thread, { now: minuteEnd });
   const wakeLabel = column === "later" ? gt`Move back to the board` : gt`Wake thread`;
+  const showStart = canOperate && isStartableLaterNote(thread, { now });
 
   return (
     <article
@@ -262,6 +273,25 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
             gt({ context: "relative time, the moment that just passed" })`now`}
         </span>
         <div className="relative z-10 ml-auto flex h-6 shrink-0 items-center gap-0.5">
+          {showStart ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={gt({ context: "sends a saved note to its agent" })`Start`}
+                    onClick={() => props.onStart(threadRef)}
+                  >
+                    <PlayIcon />
+                  </Button>
+                }
+              />
+              <TooltipPopup>
+                <T context="sends a saved note to its agent">Start</T>
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
           {setAside && canOperate ? (
             <Tooltip>
               <TooltipTrigger

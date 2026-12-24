@@ -24192,5 +24192,10 @@
   "886552c365339e8c": "URL do feed de progresso",
   "4ad81f5ae4f1e3ec": "Mostra um feed de progresso acima dos botões inferiores da barra lateral. Apenas URLs http e https são usadas. Salvo neste dispositivo.",
   "ba32e5fb73ee4fa7": "Restaurar a URL do feed de progresso para o padrão",
-  "033ad529dd479c6b": "barra lateral progresso feed etapas url"
+  "033ad529dd479c6b": "barra lateral progresso feed etapas url",
+  "b4058614fde677a7": "Depois",
+  "236b0b1737269a3c": "Iniciar",
+  "80bdf72d84383898": "Iniciar",
+  "6e3c174df8d5ee66": "Não foi possível iniciar a nota",
+  "606acf1ead320b22": "Pressione Iniciar novamente para tentar de novo com segurança. Uma nota já enviada não será enviada duas vezes."
 }

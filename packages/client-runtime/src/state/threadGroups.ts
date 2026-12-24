@@ -73,9 +73,9 @@ type Pinnable = Grouped & {
 
 const NO_PIN_TARGETS: readonly never[] = [];
 
-/** Pinning promotes snoozed and settled threads, so those group headings do not offer it. */
-export function threadGroupPinnable(section: ThreadListSection) {
-  return section !== "snoozed" && section !== "settled";
+/** Pinning promotes snoozed, later and settled threads, so those group headings do not offer it. */
+export function threadGroupPinnable(section: ThreadListSection | "later") {
+  return section !== "snoozed" && section !== "later" && section !== "settled";
 }
 
 /** Every unarchived pinned thread, by group. */
@@ -91,7 +91,7 @@ export function pinnedThreadsByGroup<T extends Pinnable>(threads: readonly T[]) 
  * bring the group back to Pinned.
  */
 export function threadGroupPinTargets<T extends Pinnable>(
-  heading: { readonly section: ThreadListSection; readonly groupId: string },
+  heading: { readonly section: ThreadListSection | "later"; readonly groupId: string },
   members: readonly T[],
   pinnedByGroup: ReadonlyMap<string, readonly T[]>,
 ): readonly T[] {

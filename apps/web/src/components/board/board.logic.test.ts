@@ -1,8 +1,21 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
-import { resolveBoardColumn, resolveBoardStartTarget, type BoardColumn } from "./board.logic";
+import {
+  buildLaterNoteStartInput,
+  isStartableLaterNote,
+  resolveBoardColumn,
+  resolveBoardStartTarget,
+  threadSupportsCompaction,
+  type BoardColumn,
+} from "./board.logic";
 
 const NOW = "2026-06-20T12:00:00.000Z";
 const SNOOZED_AT = "2026-06-20T11:00:00.000Z";
@@ -227,4 +240,159 @@ describe("resolveBoardStartTarget", () => {
       ).toEqual(target);
     },
   );
+});
+
+describe("isStartableLaterNote", () => {
+  const laterNote = (title: string, overrides: ThreadFixtureOverrides = {}) =>
+    makeThreadFixture({
+      title,
+      latestUserMessageAt: null,
+      latestRun: null,
+      snoozedAt: SNOOZED_AT,
+      snoozedUntil: NEVER_WAKES,
+      ...overrides,
+    });
+
+  it.each([
+    { title: "Add a license", expected: true },
+    { title: "Fix thread 2 words", expected: true },
+    { title: "Thread 2", expected: true },
+    { title: "New thread", expected: false },
+    { title: "New thread ", expected: false },
+    { title: "Parent thread 12", expected: false },
+    { title: "   ", expected: false },
+  ])("title $title is startable: $expected", ({ title, expected }) => {
+    expect(isStartableLaterNote(laterNote(title), { now: NOW })).toBe(expected);
+  });
+
+  it("requires an active indefinite snooze and no messages", () => {
+    expect(isStartableLaterNote(laterNote("Add a license"), { now: NOW })).toBe(true);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { snoozedUntil: null, snoozedAt: null }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { snoozedUntil: WAKE_AT }), { now: NOW }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { latestUserMessageAt: SNOOZED_AT }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+    expect(
+      isStartableLaterNote(laterNote("Add a license", { hasPendingApprovals: true }), {
+        now: NOW,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("buildLaterNoteStartInput", () => {
+  const note = makeThreadFixture({ title: "Add a license" });
+  const start = {
+    messageId: MessageId.make("message-1"),
+    createdAt: NOW,
+    modelSelection: note.modelSelection,
+    runtimeMode: "full-access" as const,
+  };
+
+  it("sends the note as the first message and lets the server retitle the thread", () => {
+    const input = buildLaterNoteStartInput(note, { ...start, worktree: null });
+    expect(input).toMatchObject({
+      commandId: CommandId.make(`later-note-start:${note.id}`),
+      threadId: note.id,
+      message: { text: "Add a license", attachments: [] },
+      titleSeed: "Add a license",
+      dispatchMode: "start",
+    });
+    expect(input.bootstrap).toBeUndefined();
+  });
+
+  it("reuses the same command id for every device starting the note", () => {
+    expect(buildLaterNoteStartInput(note, { ...start, worktree: null }).commandId).toBe(
+      buildLaterNoteStartInput(note, { ...start, worktree: null }).commandId,
+    );
+  });
+
+  it.each([
+    {
+      name: "a Git checkout starts from its branch",
+      worktree: { projectCwd: "/repo", baseBranch: "main", startFromOrigin: true },
+      prepareWorktree: { projectCwd: "/repo", baseBranch: "main", startFromOrigin: true },
+    },
+    {
+      // A base ref sent for a plain folder would replace the one its composer remembers.
+      name: "a plain folder leaves the base to the one it remembers",
+      worktree: { projectCwd: "/tasks", plainProjectBaseBranch: "develop", startFromOrigin: false },
+      prepareWorktree: { projectCwd: "/tasks", plainProjectBaseBranch: "develop" },
+    },
+    {
+      name: "a plain folder with no remembered base sends none",
+      worktree: { projectCwd: "/tasks", plainProjectBaseBranch: "", startFromOrigin: false },
+      prepareWorktree: { projectCwd: "/tasks" },
+    },
+  ])("$name", ({ worktree, prepareWorktree }) => {
+    const input = buildLaterNoteStartInput(note, { ...start, worktree });
+    expect(input.bootstrap?.prepareWorktree).toEqual(prepareWorktree);
+    expect(input.bootstrap?.existingThread).toEqual({
+      projectId: note.projectId,
+      title: note.title,
+    });
+  });
+});
+
+function providerWithCommands(
+  slashCommands: ServerProvider["slashCommands"],
+  workspaceSlashCommands?: ServerProvider["slashCommands"],
+): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [],
+    slashCommands,
+    skills: [],
+    ...(workspaceSlashCommands === undefined
+      ? {}
+      : {
+          workspaceSnapshots: [
+            {
+              cwd: "/project",
+              checkedAt: "2026-01-01T00:00:00.000Z",
+              slashCommands: workspaceSlashCommands,
+              skills: [],
+            },
+          ],
+        }),
+  };
+}
+
+describe("threadSupportsCompaction", () => {
+  const thread = makeThreadFixture({ latestUserMessageAt: NOW });
+  const project = { workspaceRoot: "/project" };
+
+  it.each([
+    { label: "provider advertises compact", commands: [{ name: "compact" }], supports: true },
+    { label: "provider has no compact command", commands: [], supports: false },
+    {
+      label: "workspace snapshot omits compact",
+      commands: [{ name: "compact" }],
+      workspaceCommands: [],
+      supports: false,
+    },
+  ])("$label", ({ commands, workspaceCommands, supports }) => {
+    expect(
+      threadSupportsCompaction({
+        thread,
+        project,
+        providers: [providerWithCommands(commands, workspaceCommands)],
+      }),
+    ).toBe(supports);
+  });
 });

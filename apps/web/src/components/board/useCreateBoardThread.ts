@@ -44,7 +44,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 export type ReportBoardThreadFailure = (description?: string) => void;
 
 // The same bound as the project file read, so a host that stops answering fails the same way.
-const GIT_STATUS_WAIT_MS = 5_000;
+export const GIT_STATUS_WAIT_MS = 5_000;
 
 export interface CreatedBoardThread {
   readonly threadRef: ScopedThreadRef;
@@ -57,7 +57,7 @@ export interface CreatedBoardThread {
  * Whether the project's new threads start in a worktree, which only a new thread's own composer
  * sets up. A project file that could not be read may ask for one, so it counts as a yes.
  */
-async function newThreadsUseWorktree(
+export async function newThreadsUseWorktree(
   project: EnvironmentProject,
   serverSettings: ServerSettings,
   newProjectsRoot: string | null | undefined,

@@ -23873,5 +23873,10 @@
   "886552c365339e8c": "Progress feed URL",
   "4ad81f5ae4f1e3ec": "Shows a progress feed above the sidebar's bottom buttons. Only http and https URLs are used. Saved on this device.",
   "ba32e5fb73ee4fa7": "Reset progress feed URL to default",
-  "033ad529dd479c6b": "sidebar progress feed steps url"
+  "033ad529dd479c6b": "sidebar progress feed steps url",
+  "b4058614fde677a7": "Later",
+  "236b0b1737269a3c": "Start",
+  "80bdf72d84383898": "Start",
+  "6e3c174df8d5ee66": "Could not start the note",
+  "606acf1ead320b22": "Press Start again to retry safely. A note that was already sent will not be sent twice."
 }

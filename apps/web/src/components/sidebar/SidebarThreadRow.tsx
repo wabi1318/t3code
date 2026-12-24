@@ -57,6 +57,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
+  PlayIcon,
   SquarePenIcon,
   TerminalIcon,
   Trash2Icon,
@@ -957,6 +958,8 @@ type SidebarThreadRowProps = {
   onDeleteSettled?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
+  /** Set for a note in Later that nobody has sent: sends it to its agent. */
+  onStartNote?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
@@ -1047,6 +1050,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onThreadClick,
     onUnsettle,
     onUnsnooze,
+    onStartNote,
     onUnpin,
     onAcknowledgeWoke,
     readOpensPullRequestsInRightPanel,
@@ -1264,6 +1268,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
     onUnsnooze(threadRef);
   };
+  const handleStartNoteClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onStartNote?.(threadRef);
+  };
+  const handleStartNotePointerDown = (event: ReactPointerEvent) => {
+    event.stopPropagation();
+  };
+  const startsNote = onStartNote !== undefined && props.snoozeSupported;
   const handleUnpinClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -2059,7 +2072,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     hoverControlRenders &&
                       ((variantAction === "settle" && showSnoozeButton) ||
                         variantAction === "unsettle" ||
-                        outline) &&
+                        outline ||
+                        startsNote) &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     variantAction === "unsettle" &&
                       !isWoke &&
@@ -2102,7 +2116,43 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     </span>
                   )}
                 </span>
-                {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
+                {!hoverControlRenders ? null : startsNote ? (
+                  <span
+                    className={cn(
+                      "pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
+                      controlsTakeRoom,
+                    )}
+                  >
+                    <SharedTooltipTrigger
+                      side="right"
+                      render={
+                        <button
+                          type="button"
+                          aria-label={gt({ context: "sends a saved note to its agent" })`Start`}
+                          onClick={handleStartNoteClick}
+                          onPointerDown={handleStartNotePointerDown}
+                          className="inline-flex h-6 cursor-pointer items-center rounded-md px-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        />
+                      }
+                      label={
+                        <>
+                          <T context="sends a saved note to its agent">Start</T>
+                        </>
+                      }
+                    >
+                      <PlayIcon className="mb-px size-3" />
+                    </SharedTooltipTrigger>
+                    <button
+                      type="button"
+                      aria-label={gt`Wake thread now`}
+                      onClick={handleUnsnoozeClick}
+                      onPointerDown={handleActionPointerDown}
+                      className="inline-flex h-6 cursor-pointer items-center rounded-md px-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <AlarmClockOffIcon className="mb-px size-3" />
+                    </button>
+                  </span>
+                ) : variantAction === "unsnooze" ? (
                   !props.snoozeSupported ? null : (
                     <button
                       type="button"
