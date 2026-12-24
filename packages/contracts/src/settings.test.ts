@@ -184,6 +184,13 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
+describe("ClientSettings sidebar progress feed", () => {
+  it("defaults the progress feed path to empty", () => {
+    expect(decodeClientSettings({}).sidebarProgressFeedPath).toBe("");
+    expect(encodeClientSettings(decodeClientSettings({})).sidebarProgressFeedPath).toBe("");
+  });
+});
+
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
     const cursor = ProviderDriverKind.make("cursor");

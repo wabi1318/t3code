@@ -561,6 +561,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "progress-feed-file",
+    title: msg("Progress feed file"),
+    to: "/settings/general",
+    searchTerms: [msg("sidebar progress feed file path")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

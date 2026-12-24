@@ -24186,9 +24186,16 @@
   "2c32ea76d24fae44": "Você atingiu o limite de perfis",
   "d11b8a710e884b24": "Não foi possível remover o perfil. Tente novamente.",
   "45bbc136977bac28": "Quadro",
+  "2a5a8df8e48a6371": "Progresso",
+  "46636836731adf89": "Nada em andamento",
   "b4058614fde677a7": "Depois",
   "236b0b1737269a3c": "Iniciar",
   "80bdf72d84383898": "Iniciar",
   "6e3c174df8d5ee66": "Não foi possível iniciar a nota",
-  "606acf1ead320b22": "Pressione Iniciar novamente para tentar de novo com segurança. Uma nota já enviada não será enviada duas vezes."
+  "606acf1ead320b22": "Pressione Iniciar novamente para tentar de novo com segurança. Uma nota já enviada não será enviada duas vezes.",
+  "073235a2f9396716": "Não foi possível ler o feed de progresso",
+  "3ce77260426ee7e8": "Arquivo do feed de progresso",
+  "deeb5d1c9556aa73": "Mostra um feed de progresso acima dos botões inferiores da barra lateral, lido pelo servidor do T3 Code deste PC. Digite um caminho absoluto ou um caminho que comece com ~/. Salvo neste dispositivo.",
+  "6e6524a4a272f044": "Restaurar o arquivo do feed de progresso para o padrão",
+  "d8556dbd5354ca8f": "barra lateral progresso feed arquivo caminho"
 }
