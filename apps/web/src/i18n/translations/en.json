@@ -23868,15 +23868,15 @@
   "d11b8a710e884b24": "The profile could not be removed. Try again.",
   "45bbc136977bac28": "Board",
   "2a5a8df8e48a6371": "Progress",
-  "03ba0f8116326e1d": "Can't reach the progress feed",
   "46636836731adf89": "Nothing in progress",
-  "886552c365339e8c": "Progress feed URL",
-  "4ad81f5ae4f1e3ec": "Shows a progress feed above the sidebar's bottom buttons. Only http and https URLs are used. Saved on this device.",
-  "ba32e5fb73ee4fa7": "Reset progress feed URL to default",
-  "033ad529dd479c6b": "sidebar progress feed steps url",
   "b4058614fde677a7": "Later",
   "236b0b1737269a3c": "Start",
   "80bdf72d84383898": "Start",
   "6e3c174df8d5ee66": "Could not start the note",
-  "606acf1ead320b22": "Press Start again to retry safely. A note that was already sent will not be sent twice."
+  "606acf1ead320b22": "Press Start again to retry safely. A note that was already sent will not be sent twice.",
+  "073235a2f9396716": "Can't read the progress feed",
+  "3ce77260426ee7e8": "Progress feed file",
+  "deeb5d1c9556aa73": "Shows a progress feed above the sidebar's bottom buttons, read by this PC's T3 Code server. Enter an absolute path or a path starting with ~/. Saved on this device.",
+  "6e6524a4a272f044": "Reset progress feed file to default",
+  "d8556dbd5354ca8f": "sidebar progress feed file path"
 }

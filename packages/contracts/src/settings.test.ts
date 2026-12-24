@@ -185,9 +185,9 @@ describe("ClientSettings quit confirmation", () => {
 });
 
 describe("ClientSettings sidebar progress feed", () => {
-  it("defaults the progress feed URL to empty", () => {
-    expect(decodeClientSettings({}).sidebarProgressFeedUrl).toBe("");
-    expect(encodeClientSettings(decodeClientSettings({})).sidebarProgressFeedUrl).toBe("");
+  it("defaults the progress feed path to empty", () => {
+    expect(decodeClientSettings({}).sidebarProgressFeedPath).toBe("");
+    expect(encodeClientSettings(decodeClientSettings({})).sidebarProgressFeedPath).toBe("");
   });
 });
 

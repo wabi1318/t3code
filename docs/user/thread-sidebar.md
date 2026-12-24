@@ -53,7 +53,7 @@ On web and desktop, drag a thread in **Active** to change its position. When a t
 
 ### Progress feed
 
-Add a JSON feed URL in **Settings → General → Progress feed URL** (per device) to show an external workflow's progress above the sidebar's bottom buttons. Each item shows its state color, title, time since `since`, a bar split by `steps`, and the current step beside `detail`. The **Progress** heading counts items with `state` `you` or `stopped`. An item with an http or https `url` opens in your browser when clicked.
+Add a JSON feed file path in **Settings → General → Progress feed file** (per device) to show an external workflow's progress above the sidebar's bottom buttons. Enter an absolute path or a path starting with `~/` (for example `~/progress.json`); this PC's T3 Code server reads it. Each item shows its state color, title, time since `since`, a bar split by `steps`, and the current step beside `detail`. The **Progress** heading counts items with `state` `you` or `stopped`. An item with an http or https `url` opens in your browser when clicked.
 
 ```json
 {
@@ -72,7 +72,7 @@ Add a JSON feed URL in **Settings → General → Progress feed URL** (per devic
 }
 ```
 
-`state` is `working`, `you`, `stopped`, or `done`; `step` is a zero-based index into `steps`. Only http and https URLs are used. The feed server must allow cross-origin reads with an `Access-Control-Allow-Origin` header, and on an https page browsers also block `http` feed URLs other than `localhost` as mixed content.
+`state` is `working`, `you`, `stopped`, or `done`; `step` is a zero-based index into `steps`. Only http and https item URLs are used. Writers should write the feed to another file and replace the feed file, so a partly written feed is not shown.
 
 ### Thread groups (beta)
 

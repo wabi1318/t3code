@@ -1,3 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,13 +11,17 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { projectEnvironment } from "../../state/projects";
+import { useEnvironmentScope } from "../../state/session";
 import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { openPullRequestExternally } from "../pullRequest/OpenThreadPullRequestDialog";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   parseSidebarProgressFeed,
-  resolveSidebarProgressFeedUrl,
+  resolveSidebarProgressFeedPath,
   type SidebarProgressFeedItem,
   type SidebarProgressFeedState,
   type SidebarProgressFeedView,
@@ -21,7 +29,8 @@ import {
 
 const PROGRESS_FEED_EXPANDED_KEY = "t3code:sidebar:progress-feed-expanded";
 const PROGRESS_FEED_REFRESH_MS = 10_000;
-const MAX_PROGRESS_FEED_RESPONSE_BYTES = 512 * 1024;
+// resolveReadTarget reads ~/ and absolute paths directly; cwd only satisfies the input and scopes network paths.
+const PROGRESS_FEED_READ_CWD = "/";
 
 type FeedState =
   | { readonly status: "loading" }
@@ -49,46 +58,29 @@ const STATE_CARD: Readonly<Record<SidebarProgressFeedState, string>> = {
   done: "border-sidebar-border/60 bg-sidebar-control-surface/60",
 };
 
-async function readResponseText(response: Response, maxBytes: number): Promise<string | null> {
-  const contentLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) return null;
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const text = await response.text();
-    return new TextEncoder().encode(text).byteLength <= maxBytes ? text : null;
-  }
-  const chunks: Array<Uint8Array> = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 async function readProgressFeed(
-  url: string,
+  environmentId: EnvironmentId,
+  path: string,
   signal: AbortSignal,
 ): Promise<SidebarProgressFeedView | null> {
-  const response = await fetch(url, { cache: "no-store", credentials: "omit", signal });
-  if (!response.ok) return null;
-  const text = await readResponseText(response, MAX_PROGRESS_FEED_RESPONSE_BYTES);
-  if (text === null) return null;
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    projectEnvironment.readFile({
+      environmentId,
+      input: { cwd: PROGRESS_FEED_READ_CWD, relativePath: path },
+    }),
+    {
+      label: "Read sidebar progress feed",
+      reportFailure: false,
+      reportDefect: false,
+      refresh: true,
+      signal,
+    },
+  );
+  if (result._tag === "Failure" || result.value.truncated) return null;
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(result.value.contents);
   } catch {
     return null;
   }
@@ -96,13 +88,27 @@ async function readProgressFeed(
 }
 
 export function SidebarProgressFeed() {
-  const rawUrl = useClientSettings((settings) => settings.sidebarProgressFeedUrl);
-  const url = resolveSidebarProgressFeedUrl(rawUrl);
-  if (url === null) return null;
-  return <SidebarProgressFeedContent key={url} url={url} />;
+  const rawPath = useClientSettings((settings) => settings.sidebarProgressFeedPath);
+  const environmentId = useAtomValue(localEnvironmentIdAtom);
+  const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const path = resolveSidebarProgressFeedPath(rawPath);
+  if (path === null || environmentId === null || !canRead) return null;
+  return (
+    <SidebarProgressFeedContent
+      key={`${environmentId}:${path}`}
+      environmentId={environmentId}
+      path={path}
+    />
+  );
 }
 
-function SidebarProgressFeedContent({ url }: { readonly url: string }) {
+function SidebarProgressFeedContent({
+  environmentId,
+  path,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const [expanded, setExpanded] = useLocalStorage(PROGRESS_FEED_EXPANDED_KEY, true, Schema.Boolean);
@@ -113,27 +119,35 @@ function SidebarProgressFeedContent({ url }: { readonly url: string }) {
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
 
+  const applyRead = (view: SidebarProgressFeedView | null) => {
+    setState((current) => {
+      if (view === null) return current.status === "error" ? current : { status: "error" };
+      if (current.status === "ready" && Equal.equals(current.view, view)) return current;
+      return { status: "ready", view };
+    });
+  };
+
   const refreshFeed = () => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return false;
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
     const currentRequestId = ++requestId.current;
-    void readProgressFeed(url, controller.signal).then(
+    void readProgressFeed(environmentId, path, controller.signal).then(
       (view) => {
         if (controller.signal.aborted || currentRequestId !== requestId.current) return;
-        setState(view === null ? { status: "error" } : { status: "ready", view });
+        applyRead(view);
       },
       () => {
         if (controller.signal.aborted || currentRequestId !== requestId.current) return;
-        setState({ status: "error" });
+        applyRead(null);
       },
     );
     return true;
   };
 
   useLiveRefresh(refreshFeed, {
-    key: `sidebar-progress-feed:${url}`,
+    key: `sidebar-progress-feed:${environmentId}:${path}`,
     intervalMs: PROGRESS_FEED_REFRESH_MS,
     refreshOnShow: true,
   });
@@ -189,7 +203,7 @@ function SidebarProgressFeedContent({ url }: { readonly url: string }) {
       {expanded ? (
         state.status === "loading" ? null : state.status === "error" ? (
           <p className="px-2 pb-1 text-xs text-sidebar-muted-foreground">
-            <T>Can't reach the progress feed</T>
+            <T>Can't read the progress feed</T>
           </p>
         ) : state.view.items.length === 0 ? (
           <p className="px-2 pb-1 text-xs text-sidebar-muted-foreground">

@@ -24294,15 +24294,15 @@
   "d11b8a710e884b24": "Impossible de supprimer le profil. Réessayez.",
   "45bbc136977bac28": "Tableau",
   "2a5a8df8e48a6371": "Progression",
-  "03ba0f8116326e1d": "Impossible d’accéder au flux de progression",
   "46636836731adf89": "Rien en cours",
-  "886552c365339e8c": "URL du flux de progression",
-  "4ad81f5ae4f1e3ec": "Affiche un flux de progression au-dessus des boutons inférieurs de la barre latérale. Seules les URL http et https sont utilisées. Enregistré sur cet appareil.",
-  "ba32e5fb73ee4fa7": "Rétablir l’URL du flux de progression par défaut",
-  "033ad529dd479c6b": "barre latérale progression flux étapes url",
   "b4058614fde677a7": "Plus tard",
   "236b0b1737269a3c": "Lancer",
   "80bdf72d84383898": "Lancer",
   "6e3c174df8d5ee66": "Impossible de lancer la note",
-  "606acf1ead320b22": "Appuie à nouveau sur Lancer pour réessayer sans risque. Une note déjà envoyée ne sera pas envoyée deux fois."
+  "606acf1ead320b22": "Appuie à nouveau sur Lancer pour réessayer sans risque. Une note déjà envoyée ne sera pas envoyée deux fois.",
+  "073235a2f9396716": "Impossible de lire le flux de progression",
+  "3ce77260426ee7e8": "Fichier du flux de progression",
+  "deeb5d1c9556aa73": "Affiche un flux de progression au-dessus des boutons inférieurs de la barre latérale, lu par le serveur T3 Code de ce PC. Saisissez un chemin absolu ou un chemin commençant par ~/. Enregistré sur cet appareil.",
+  "6e6524a4a272f044": "Rétablir le fichier du flux de progression par défaut",
+  "d8556dbd5354ca8f": "barre latérale progression flux fichier chemin"
 }

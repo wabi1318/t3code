@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { isAbsolutePath } from "@t3tools/shared/path";
 
 import { isWebUrl } from "../../browser/webUrl";
 
@@ -51,9 +52,9 @@ const ProgressFeedItemSchema = Schema.Struct({
 const decodeEnvelope = Schema.decodeUnknownOption(ProgressFeedEnvelopeSchema);
 const decodeItem = Schema.decodeUnknownOption(ProgressFeedItemSchema);
 
-export function resolveSidebarProgressFeedUrl(value: string): string | null {
-  const url = value.trim();
-  return isWebUrl(url) ? url : null;
+export function resolveSidebarProgressFeedPath(value: string): string | null {
+  const path = value.trim();
+  return path.startsWith("~/") || isAbsolutePath(path) ? path : null;
 }
 
 /** Malformed items are dropped; only a malformed feed as a whole returns null. */

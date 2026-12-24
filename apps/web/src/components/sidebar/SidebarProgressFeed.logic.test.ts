@@ -4,7 +4,7 @@ import {
   MAX_SIDEBAR_PROGRESS_FEED_ITEMS,
   MAX_SIDEBAR_PROGRESS_FEED_STEPS,
   parseSidebarProgressFeed,
-  resolveSidebarProgressFeedUrl,
+  resolveSidebarProgressFeedPath,
 } from "./SidebarProgressFeed.logic";
 
 const steps = ["Inspect", "Open PR", "Review", "Merge"];
@@ -159,15 +159,13 @@ describe("sidebar progress feed", () => {
     expect(feed?.items.at(-1)?.id).toBe("done-198");
   });
 
-  it("accepts only http and https feed URLs", () => {
-    expect(resolveSidebarProgressFeedUrl("  https://example.test/progress.json  ")).toBe(
-      "https://example.test/progress.json",
-    );
-    expect(resolveSidebarProgressFeedUrl("http://127.0.0.1:4799/progress.json")).toBe(
-      "http://127.0.0.1:4799/progress.json",
-    );
-    expect(resolveSidebarProgressFeedUrl("")).toBeNull();
-    expect(resolveSidebarProgressFeedUrl("file:///tmp/progress.json")).toBeNull();
-    expect(resolveSidebarProgressFeedUrl("not a url")).toBeNull();
+  it("accepts only ~/ and absolute feed paths", () => {
+    expect(resolveSidebarProgressFeedPath("")).toBeNull();
+    expect(resolveSidebarProgressFeedPath("  ")).toBeNull();
+    expect(resolveSidebarProgressFeedPath("progress.json")).toBeNull();
+    expect(resolveSidebarProgressFeedPath("./progress.json")).toBeNull();
+    expect(resolveSidebarProgressFeedPath("~/progress.json")).toBe("~/progress.json");
+    expect(resolveSidebarProgressFeedPath("  /tmp/progress.json  ")).toBe("/tmp/progress.json");
+    expect(resolveSidebarProgressFeedPath("C:\\progress.json")).toBe("C:\\progress.json");
   });
 });

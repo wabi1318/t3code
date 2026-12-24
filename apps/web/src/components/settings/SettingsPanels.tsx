@@ -546,8 +546,8 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
-    ...(settings.sidebarProgressFeedUrl !== DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl
-      ? [gt`Progress feed URL`]
+    ...(settings.sidebarProgressFeedPath !== DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedPath
+      ? [gt`Progress feed file`]
       : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
@@ -761,7 +761,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
-      sidebarProgressFeedUrl: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl,
+      sidebarProgressFeedPath: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedPath,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -876,7 +876,7 @@ function AutoSettleDaysInput({
   );
 }
 
-function ProgressFeedUrlInput({
+function ProgressFeedPathInput({
   value,
   onCommit,
 }: {
@@ -897,11 +897,11 @@ function ProgressFeedUrlInput({
     <Input
       size="sm"
       type="text"
-      inputMode="url"
+      inputMode="text"
       spellCheck={false}
       autoComplete="off"
       className="w-full sm:w-72"
-      placeholder="https://example.com/progress.json"
+      placeholder="~/progress.json"
       value={edit.draft}
       onChange={(event) => setEdit((current) => ({ ...current, draft: event.target.value }))}
       onBlur={commit}
@@ -917,7 +917,7 @@ function ProgressFeedUrlInput({
           setEdit({ value, draft: value });
         }
       }}
-      aria-label={gt`Progress feed URL`}
+      aria-label={gt`Progress feed file`}
     />
   );
 }
@@ -1104,25 +1104,26 @@ export function GeneralSettingsPanel() {
           }
         />
         <SettingsRow
-          {...setting("progress-feed-url")}
+          {...setting("progress-feed-file")}
           devicePreference
-          description={gt`Shows a progress feed above the sidebar's bottom buttons. Only http and https URLs are used. Saved on this device.`}
+          description={gt`Shows a progress feed above the sidebar's bottom buttons, read by this PC's T3 Code server. Enter an absolute path or a path starting with ~/. Saved on this device.`}
           resetAction={
-            settings.sidebarProgressFeedUrl !== DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl ? (
+            settings.sidebarProgressFeedPath !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedPath ? (
               <SettingResetButton
-                ariaLabel={gt`Reset progress feed URL to default`}
+                ariaLabel={gt`Reset progress feed file to default`}
                 onClick={() =>
                   updateSettings({
-                    sidebarProgressFeedUrl: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedUrl,
+                    sidebarProgressFeedPath: DEFAULT_UNIFIED_SETTINGS.sidebarProgressFeedPath,
                   })
                 }
               />
             ) : null
           }
           control={
-            <ProgressFeedUrlInput
-              value={settings.sidebarProgressFeedUrl}
-              onCommit={(value) => updateSettings({ sidebarProgressFeedUrl: value })}
+            <ProgressFeedPathInput
+              value={settings.sidebarProgressFeedPath}
+              onCommit={(value) => updateSettings({ sidebarProgressFeedPath: value })}
             />
           }
         />
