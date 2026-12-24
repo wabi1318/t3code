@@ -11,6 +11,8 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
+import { isStartableLaterNote } from "./board/board.logic";
+import { useStartLaterNote } from "./board/useStartLaterNote";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -30,6 +32,7 @@ import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-
 import {
   canSnooze,
   effectiveSnoozed,
+  isIndefiniteSnooze,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -397,6 +400,7 @@ function SidebarSortableContext({
   settledExpanded,
   settledVisibleCount,
   routeThreadKey,
+  laterThreadCount,
   snoozedThreadCount,
 }: Required<
   Omit<Parameters<typeof createSidebarSortingStrategy>[0], "cardHeight" | "slimHeight">
@@ -412,6 +416,7 @@ function SidebarSortableContext({
         settledExpanded,
         settledVisibleCount,
         routeThreadKey,
+        laterThreadCount,
         snoozedThreadCount,
       })
     : IDLE_SORTING_STRATEGY;
@@ -429,6 +434,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
+const LATER_SHELF_EXPANDED_KEY = "t3code:sidebar:later-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
@@ -584,6 +590,12 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  // Open at first, unlike the timed snoozes: Later is where set-aside work stays in view.
+  const [laterShelfExpanded, setLaterShelfExpanded] = useLocalStorage(
+    LATER_SHELF_EXPANDED_KEY,
+    true,
+    Schema.Boolean,
+  );
   const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
     SNOOZED_SHELF_EXPANDED_KEY,
     false,
@@ -622,8 +634,14 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const {
+    pinnedThreads,
+    activeThreads,
+    workingThreads,
+    laterThreads,
+    snoozedThreads,
+    settledThreads,
+  } = partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -635,9 +653,11 @@ function useSidebarThreads(input: {
   });
   const shelves = deriveThreadListShelves({
     workingThreads,
+    laterThreads,
     snoozedThreads,
     settledThreads,
     workingShelfExpanded,
+    laterShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     workingRouteThreadKey: routeRowThreadKey,
@@ -654,6 +674,7 @@ function useSidebarThreads(input: {
     settledCount,
     hiddenSettledCount,
     renderedSettledThreads,
+    visibleLaterThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
@@ -701,6 +722,7 @@ function useSidebarThreads(input: {
     ...pinnedThreads,
     ...(projectFolders === null ? activeThreads : projectFolders.flatMap(folderThreads)),
     ...visibleWorkingThreads,
+    ...visibleLaterThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
@@ -714,6 +736,7 @@ function useSidebarThreads(input: {
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
     [workingThreads, "working"],
+    [laterThreads, "later"],
     [snoozedThreads, "snoozed"],
     [settledThreads, "settled"],
   ] as const) {
@@ -730,6 +753,7 @@ function useSidebarThreads(input: {
             ...pinnedThreads,
             ...activeThreads,
             ...workingThreads,
+            ...laterThreads,
             ...snoozedThreads,
             ...settledThreads,
           ],
@@ -745,6 +769,8 @@ function useSidebarThreads(input: {
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
+    laterShelfExpanded,
+    toggleLaterShelf: () => setLaterShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     workingShelfExpanded,
@@ -771,13 +797,15 @@ function useSidebarThreads(input: {
       });
     },
     renderedSettledThreads,
+    visibleLaterThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     traversalThreadKeys,
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
-    snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
+    // Later rows are snoozed too; only the list shows them apart.
+    snoozedThreadKeys: new Set([...laterThreads, ...snoozedThreads].map(threadShellKey)),
     sectionByThreadKey,
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
@@ -857,6 +885,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
+  // The sidebar shows Later apart, so Snoozed keeps the threads with a wake time.
+  const later = new Set(partition.laterThreads);
   return {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -876,7 +906,11 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             getId: threadShellKey,
           }),
     workingThreads: partition.workingThreads,
-    snoozedThreads: partition.snoozedThreads,
+    laterThreads: partition.laterThreads,
+    snoozedThreads:
+      later.size === 0
+        ? partition.snoozedThreads
+        : partition.snoozedThreads.filter((thread) => !later.has(thread)),
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
     searchableThreads: partition.searchableThreads,
@@ -904,7 +938,9 @@ function isOptimisticDropReleased(input: {
     return true;
   }
   const canonicalSection = effectiveSnoozed(thread, { now })
-    ? "snoozed"
+    ? thread.snoozedUntil != null && isIndefiniteSnooze(thread.snoozedUntil)
+      ? "later"
+      : "snoozed"
     : thread.settledOverride === "settled"
       ? "settled"
       : thread.pinnedAt != null
@@ -1496,6 +1532,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draggableThreadKeys,
     activeThreads,
     workingThreads,
+    laterThreads,
     snoozedThreads,
     settledThreads,
     visibleThreads,
@@ -1511,6 +1548,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showMoreSettled,
     settledShelfExpanded,
     toggleSettledShelf,
+    laterShelfExpanded,
+    toggleLaterShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
     workingShelfExpanded,
@@ -1520,6 +1559,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleProjectFolderShowAll,
     expandProjectFolderShowAll,
     renderedSettledThreads,
+    visibleLaterThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
     orderedThreadKeys: allOrderedThreadKeys,
@@ -1556,6 +1596,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ["pinned", pinnedThreads],
         ["active", projectFolders === null ? activeThreads : []],
         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
+        ["later", laterShelfExpanded ? visibleLaterThreads : []],
         ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
       ],
@@ -2055,6 +2096,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const startLaterNote = useStartLaterNote();
+  const startLaterNoteFromRow = (threadRef: ScopedThreadRef) =>
+    startLaterNote(threadRef, () => navigateToThread(threadRef));
   const attemptDelete = async (
     threadRef: ScopedThreadRef,
     opts?: Parameters<typeof deleteThread>[1],
@@ -2621,12 +2665,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     dragCarriedRef.current = carried;
     const firstShelf = list?.querySelector(
-      '[data-testid="sidebar-working-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"]',
+      '[data-testid="sidebar-working-header"], [data-testid="sidebar-later-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"]',
     );
     const scale = labelHeight / SIDEBAR_DRAG_LABEL_HEIGHT;
     // Match the sorting strategy's measured card height and fallback when the list has only slim rows.
     const cardGrowth =
-      activeSection === "settled" || activeSection === "snoozed"
+      activeSection === "settled" || activeSection === "later" || activeSection === "snoozed"
         ? (list
             ?.querySelector('[data-testid="sidebar-row-card"]')
             ?.closest("li")
@@ -2671,7 +2715,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     (!hasProjectFolders || excludedEnvironmentIds.size > 0) &&
-    pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+    pinnedThreads.length +
+      activeThreads.length +
+      workingThreads.length +
+      laterThreads.length +
+      snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
   const showEmptyState = useComposerDraftStore(
@@ -2725,6 +2773,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
+        laterThreads.length +
         snoozedThreads.length +
         settledCount ===
         0
@@ -2741,6 +2790,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
+    }
+    if (laterThreads.length > 0) {
+      items.push({ kind: "marker", marker: "later-header" });
+      items.push(...rowsOf(visibleLaterThreads, "later"));
     }
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
@@ -2801,6 +2854,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
   const shelfLayoutKey = [
     workingShelfExpanded,
+    laterShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
@@ -4457,6 +4511,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 settledExpanded={settledShelfExpanded}
                 settledVisibleCount={settledVisibleCount}
                 routeThreadKey={routeRowThreadKey}
+                laterThreadCount={laterThreads.length}
                 snoozedThreadCount={snoozedThreads.length}
               >
                 <ul
@@ -4539,12 +4594,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           navigationParent={
                             outline?.id ??
                             folderRow ??
-                            (section === "working" || section === "snoozed" || section === "settled"
+                            (section === "working" ||
+                            section === "later" ||
+                            section === "snoozed" ||
+                            section === "settled"
                               ? `shelf:${section}`
                               : undefined)
                           }
                           variantAction={
-                            section === "snoozed"
+                            section === "later" || section === "snoozed"
                               ? "unsnooze"
                               : section === "settled"
                                 ? "unsettle"
@@ -4610,6 +4668,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onDeleteSettled={section === "settled" ? deleteSettledThread : undefined}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
+                          onStartNote={
+                            isStartableLaterNote(thread, { now: snoozeNow })
+                              ? startLaterNoteFromRow
+                              : undefined
+                          }
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleFileDrop}
@@ -4850,12 +4913,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           break;
+                        case "later-header":
+                          items.push(
+                            <SidebarSectionHeader
+                              key="later-shelf-header"
+                              marker="later-header"
+                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              label={gt({ context: "sidebar section" })`Later`}
+                              count={laterThreads.length}
+                              toggle={{
+                                expanded: laterShelfExpanded,
+                                onToggle: toggleLaterShelf,
+                              }}
+                            />,
+                          );
+                          break;
                         case "snoozed-header":
                           items.push(
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className={cn(
+                                workingThreads.length + laterThreads.length === 0 && "mt-auto",
+                              )}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4871,7 +4951,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                workingThreads.length +
+                                  laterThreads.length +
+                                  snoozedThreads.length ===
+                                  0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
