@@ -311,9 +311,11 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
   OrchestrationV2GetNativeChildWorkError,
+  OrchestrationV2SummarizeApprovalError,
   OrchestrationV2StopWorkflowError,
   OrchestrationV2ForceStopThreadError,
   OrchestrationV2DispatchCommandError,
+  OrchestrationV2SnoozeAfterCompactionError,
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2CommandOutputError,
   OrchestrationV2GetThreadProjectionError,
@@ -2414,6 +2416,15 @@ const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2SnoozeAfterCompactionRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
+  {
+    payload: OrchestrationV2RpcSchemas.snoozeAfterCompaction.input,
+    success: OrchestrationV2RpcSchemas.snoozeAfterCompaction.output,
+    error: Schema.Union([OrchestrationV2SnoozeAfterCompactionError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2GetTurnDiffRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnDiff, {
   payload: OrchestrationV2RpcSchemas.getTurnDiff.input,
   success: OrchestrationV2RpcSchemas.getTurnDiff.output,
@@ -2543,6 +2554,15 @@ const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.get
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
   error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
 });
+
+const WsOrchestrationV2SummarizeApprovalRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.summarizeApproval,
+  {
+    payload: OrchestrationV2RpcSchemas.summarizeApproval.input,
+    success: OrchestrationV2RpcSchemas.summarizeApproval.output,
+    error: Schema.Union([OrchestrationV2SummarizeApprovalError, EnvironmentAuthorizationError]),
+  },
+);
 
 const WsOrchestrationV2LaunchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.launchThread, {
   payload: OrchestrationV2RpcSchemas.launchThread.input,
@@ -3093,6 +3113,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
+  WsOrchestrationV2SnoozeAfterCompactionRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
@@ -3115,4 +3136,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsOrchestrationV2SummarizeApprovalRpc,
 ).middleware(RpcScopeAuthorization);

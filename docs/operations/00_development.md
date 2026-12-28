@@ -100,6 +100,12 @@ Run `vp run app-sync` to install this checkout at `/Applications/T3 Code (Beta).
 Quit and reopen T3 Code to use it. The command leaves running sessions and conversation
 data alone. There is no automatic update feed.
 
+When app-sync replaces the installed app, the previous app moves to Trash after the
+replacement is registered, including on macOS versions without the `trash` command. Older
+backups from earlier runs are not removed automatically; use Finder to move unwanted
+`T3 Code (Beta).app` bundles under `~/Library/Application Support/T3-local-build-backups/`
+to Trash once, so Spotlight no longer offers them.
+
 For local signing, put the 40-character certificate fingerprint of a dedicated code signing
 identity in `~/.config/t3code/local-signing-identity`. A self-signed app gets Keychain
 approval per build. To preserve that approval, app-sync keeps the installed launcher and

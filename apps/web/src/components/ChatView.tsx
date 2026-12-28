@@ -448,6 +448,7 @@ import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
+  latestPromptCacheReport,
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
   keptProviderTurns,
@@ -793,6 +794,8 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     activeProviderThread,
   );
+  const promptCacheReport =
+    serverProjection === null ? null : latestPromptCacheReport(serverProjection);
   const serverConversationRows = useQuietThreadVisibleTurnItemsValue(
     routeThreadDetailRef,
     selectConversationRows,
@@ -4736,8 +4739,21 @@ export default function ChatView(props: ChatViewProps) {
                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
                               />
                             )}
-                            {composerMounted ? (
+                            {composerMounted && activeThreadEnvironmentId !== undefined ? (
                               <ComposerStatusLine
+                                environmentId={activeThreadEnvironmentId}
+                                promptCacheUsage={
+                                  phase === "running" ||
+                                  phase === "connecting" ||
+                                  promptCacheReport?.instanceId !==
+                                    (composerThreadModelSelection ?? activeThread?.modelSelection)
+                                      ?.instanceId ||
+                                  promptCacheReport?.model !==
+                                    (composerThreadModelSelection ?? activeThread?.modelSelection)
+                                      ?.model
+                                    ? null
+                                    : (promptCacheReport?.usage ?? null)
+                                }
                                 harness={selectedProviderEntry?.displayName ?? null}
                                 contextWindow={activeContextWindow}
                                 turns={countUserTurns(serverConversationRows)}

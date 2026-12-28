@@ -5,7 +5,10 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ShellSnapshot,
+} from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -36,6 +39,7 @@ import {
   resolveGuestMessage,
   cancelQueuedRun,
   confirmSideChatTurn,
+  createThread,
   deleteThread,
   editQueuedRun,
   interruptThreadTurn,
@@ -265,6 +269,7 @@ export function createThreadEnvironmentAtoms<R, E>(
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
+    create: threadCommand("create", createThread),
     delete: threadCommand("delete", deleteThread),
     closeGuestShare: threadCommand("close-guest-share", closeGuestShare),
     resolveGuestMessage: threadCommand("resolve-guest-message", resolveGuestMessage),
@@ -273,6 +278,11 @@ export function createThreadEnvironmentAtoms<R, E>(
     settle: threadCommand("settle", settleThread),
     unsettle: threadCommand("unsettle", unsettleThread),
     snooze: threadCommand("snooze", snoozeThread),
+    // Compaction waits for the run to end; Stop, approvals and sends must not queue behind it.
+    snoozeAfterCompaction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:snooze-after-compaction",
+      tag: ORCHESTRATION_V2_WS_METHODS.snoozeAfterCompaction,
+    }),
     unsnooze: threadCommand("unsnooze", unsnoozeThread),
     pin: threadCommand("pin", pinThread),
     unpin: threadCommand("unpin", unpinThread),

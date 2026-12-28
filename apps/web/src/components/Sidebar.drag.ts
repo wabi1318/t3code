@@ -27,6 +27,7 @@ type Layout = Parameters<SortingStrategy>[0];
 const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
+    item.marker === "later-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
@@ -154,7 +155,8 @@ export function createSidebarCollisionDetection(
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
-      const fromShelf = source.section === "settled" || source.section === "snoozed";
+      const fromShelf =
+        source.section === "settled" || source.section === "later" || source.section === "snoozed";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
         const y = collisionRect.top + collisionRect.height / 2;
@@ -184,6 +186,7 @@ export function createSidebarSortingStrategy(input: {
   settledExpanded: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
+  laterThreadCount?: number;
   snoozedThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
@@ -212,6 +215,7 @@ export function createSidebarSortingStrategy(input: {
       pinned: [],
       active: [],
       working: [],
+      later: [],
       snoozed: [],
       settled: [],
     };
@@ -300,11 +304,16 @@ export function createSidebarSortingStrategy(input: {
       marker("working-header");
       projected.push(...groups.working);
     }
-    if (
-      groups.snoozed.length > 0 ||
-      ((active.section !== "snoozed" || (input.snoozedThreadCount ?? 0) > 1) &&
-        items.some((item) => item.kind === "marker" && item.marker === "snoozed-header"))
-    ) {
+    // A shelf keeps its heading unless the dragged row is the last thread under it.
+    const keepsShelf = (shelf: "later" | "snoozed", count: number | undefined) =>
+      groups[shelf].length > 0 ||
+      ((active.section !== shelf || (count ?? 0) > 1) &&
+        items.some((item) => item.kind === "marker" && item.marker === `${shelf}-header`));
+    if (keepsShelf("later", input.laterThreadCount)) {
+      marker("later-header");
+      projected.push(...groups.later);
+    }
+    if (keepsShelf("snoozed", input.snoozedThreadCount)) {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
     }

@@ -247,6 +247,8 @@ export function startThreadNotifications(
     setNotificationBadge(0);
   };
   const clearPending = () => {
+    // Another desktop window may hold the badge; this window only clears what it set.
+    if (pending.size === 0) return;
     for (const { notification } of pending.values()) notification.close();
     pending.clear();
     clearBadge();
@@ -255,7 +257,7 @@ export function startThreadNotifications(
   // leaves an empty banner with no click target. Let the user open or dismiss it.
   const clearOnFocus = macDesktop ? clearBadge : clearPending;
 
-  const present = (
+  const show = (
     environmentId: EnvironmentId,
     state: NotificationState,
     kind: ThreadNotificationKind,
@@ -372,6 +374,33 @@ export function startThreadNotifications(
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
     }
+  };
+
+  // Each desktop window watches every thread, so the desktop picks one window to present each update.
+  const present = (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    kind: ThreadNotificationKind,
+    m: MessageResolver,
+  ) => {
+    const claim = window.desktopBridge?.claimNotification;
+    if (claim === undefined) {
+      show(environmentId, state, kind, m);
+      return;
+    }
+    const updateOf = (current: NotificationState) =>
+      kind === "completion" ? current.completedAt : current.attention;
+    const key = `${threadNotificationTag(environmentId, state.thread.id)}:${kind}:${updateOf(state)}`;
+    // The thread may have moved on while the desktop decided, such as a request already answered.
+    const showIfCurrent = () => {
+      const current = watched.get(environmentId)?.previous.get(state.thread.id);
+      if (current !== undefined && updateOf(current) === updateOf(state)) {
+        show(environmentId, current, kind, m);
+      }
+    };
+    void claim(key).then((claimed) => {
+      if (claimed) showIfCurrent();
+    }, showIfCurrent);
   };
 
   const observeThreads = (

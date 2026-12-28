@@ -67,3 +67,33 @@ export function peekT3ProjectFile(
     ? toT3ProjectFile(environmentId, workspaceRoot, result.value)
     : undefined;
 }
+
+export type T3ProjectFileRead =
+  | { readonly _tag: "found"; readonly file: T3ProjectFile }
+  | { readonly _tag: "missing" }
+  | { readonly _tag: "unreadable" };
+
+/**
+ * The file as saved on the server now, ignoring edits open in the editor and reads cached
+ * before a change made outside the app, and whether a missing file means the project has none
+ * or the read failed. A host that does not answer in time counts as a failed read.
+ */
+export async function readSavedT3ProjectFile(
+  environmentId: EnvironmentId,
+  workspaceRoot: string,
+): Promise<T3ProjectFileRead> {
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    getProjectFileQueryAtom(environmentId, workspaceRoot, T3_PROJECT_FILE_NAME),
+    {
+      reportDefect: false,
+      reportFailure: false,
+      refresh: true,
+      signal: AbortSignal.timeout(REFRESH_WAIT_MS),
+    },
+  );
+  if (result._tag !== "Success") return { _tag: "unreadable" };
+  if (result.value.exists === false) return { _tag: "missing" };
+  const file = result.value.truncated ? null : parseT3ProjectFile(result.value.contents);
+  return file === null ? { _tag: "unreadable" } : { _tag: "found", file };
+}

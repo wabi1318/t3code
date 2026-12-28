@@ -476,6 +476,8 @@ type AcpPromptOutcomeCheck = (
 export interface AcpApprovalPresentation {
   readonly requestKind?: ProviderRequestKind;
   readonly prompt?: string;
+  /** Set when `prompt` is a shell command that the provider can explain without using tools. */
+  readonly isShellCommand?: boolean;
 }
 
 export interface AcpAdapterFlavor {
@@ -8402,6 +8404,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             requestId,
             requestKind,
             ...(prompt === undefined ? {} : { prompt }),
+            ...(requestKind === "command" && presentation?.isShellCommand && prompt !== undefined
+              ? { shellCommandLength: prompt.length }
+              : {}),
             ...(approvalOptions === undefined ? {} : { options: approvalOptions }),
           };
           yield* Ref.update(pendingRuntimeRequests, (current) => {

@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ApprovalSummary } from "./ApprovalSummary";
 import { ApprovalText } from "./ApprovalText";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
@@ -58,6 +59,13 @@ function ChildApproval({
       ) : (
         <ApprovalText text={approval.detail || approval.requestKind} />
       )}
+      <div className="mt-2 empty:hidden">
+        <ApprovalSummary
+          threadRef={entry.thread}
+          approval={approval}
+          canOperateThread={canRespond}
+        />
+      </div>
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (
         <p className="mt-2 text-warning">

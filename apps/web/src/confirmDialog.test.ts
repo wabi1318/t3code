@@ -70,6 +70,31 @@ describe("confirm dialog coordinator", () => {
     await expect(keep).resolves.toBe(true);
     closeMain();
   });
+
+  it.each(["cancel", "confirm"] as const)(
+    "keeps a destructive confirmation on the requested focus: %s",
+    async (initialFocus) => {
+      using stack = new DisposableStack();
+      stack.defer(main.subscribe(() => {}));
+      const confirmation = requireConfirmation(
+        requestConfirmDialog("Delete the project?", { variant: "destructive", initialFocus }),
+      );
+      expect(main.read()).toMatchObject({ initialFocus });
+      main.respond(main.read(), initialFocus === "confirm");
+      await expect(confirmation).resolves.toBe(initialFocus === "confirm");
+    },
+  );
+
+  it("focuses Cancel when a destructive confirmation does not choose a button", async () => {
+    using stack = new DisposableStack();
+    stack.defer(main.subscribe(() => {}));
+    const confirmation = requireConfirmation(
+      requestConfirmDialog("Delete the project?", { variant: "destructive" }),
+    );
+    expect(main.read()).toMatchObject({ initialFocus: "cancel" });
+    main.respond(main.read(), false);
+    await expect(confirmation).resolves.toBe(false);
+  });
 });
 
 describe("resolveConfirmDialogCopy", () => {

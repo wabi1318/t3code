@@ -104,6 +104,8 @@ export class DesktopShellEnvironment extends Context.Service<
      * without waiting. Stays false through a cached PATH, a fallback shell, and failed retries.
      */
     readonly discoveryFinished: Effect.Effect<boolean>;
+    /** Whether the user's shell (or the only shell, when none is set) answered, without waiting. */
+    readonly environmentDiscovered: Effect.Effect<boolean>;
     readonly updates: Stream.Stream<DesktopShellEnvironmentSnapshot>;
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
@@ -801,6 +803,8 @@ export const make = Effect.gen(function* () {
   const trusted = yield* Ref.make<
     Option.Option<{ readonly patch: ShellEnvironmentPatch; readonly pathTrusted: boolean }>
   >(Option.none());
+  // A fallback shell's values, like cached ones, do not state the user's current consent.
+  const shellAnswered = yield* Ref.make(false);
   const publish = Effect.fn("desktop.shellEnvironment.publish")(function* (
     patch: ShellEnvironmentPatch,
     discovered = false,
@@ -841,6 +845,7 @@ export const make = Effect.gen(function* () {
       );
       const kept = final ? Option.none() : yield* Ref.get(trusted);
       if (final) yield* Ref.set(trusted, Option.some({ patch, pathTrusted: true }));
+      if (final) yield* Ref.set(shellAnswered, true);
       let next = patch;
       if (Option.isSome(kept) && prepared) {
         // A fallback only adds to the trusted result: its PATH folders and values that one lacks.
@@ -975,6 +980,7 @@ export const make = Effect.gen(function* () {
       Effect.map(({ fromUserShell }) => fromUserShell),
     ),
     discoveryFinished: Deferred.isDone(settledDiscovery),
+    environmentDiscovered: Ref.get(shellAnswered),
     updates,
   });
 });

@@ -5,15 +5,15 @@ import type * as Electron from "electron";
 // `*://` matches only http and https, so WebSocket schemes are listed separately.
 const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"];
 
-export interface MainWindowRequestHeaderPolicy {
+export interface AppWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
-  readonly mainWebContentsId: number;
+  readonly appWebContentsIds: ReadonlySet<number>;
   readonly clerkFrontendApiHostname?: string | undefined;
   readonly devServerOrigin?: string | undefined;
   readonly isDevelopment: boolean;
 }
 
-export interface MainWindowRequestHeaderDetails {
+export interface AppWindowRequestHeaderDetails {
   readonly url: string;
   readonly webContentsId?: number | undefined;
   readonly frame?: { readonly parent: unknown } | null | undefined;
@@ -48,7 +48,7 @@ function toHttpOrigin(url: URL): string {
   return url.origin;
 }
 
-function isSubframe(details: MainWindowRequestHeaderDetails): boolean {
+function isSubframe(details: AppWindowRequestHeaderDetails): boolean {
   try {
     return details.frame != null && details.frame.parent !== null;
   } catch {
@@ -69,7 +69,7 @@ function hasExactDesktopOriginHeader(
   return matched;
 }
 
-function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: URL): boolean {
+function shouldPreserveOriginHeader(policy: AppWindowRequestHeaderPolicy, url: URL): boolean {
   const hostname = normalizeHostname(url.hostname);
   if (
     policy.clerkFrontendApiHostname !== undefined &&
@@ -86,13 +86,14 @@ function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: 
 
 /**
  * Strips Electron's synthetic `Origin` (`t3code://app`) and `Sec-Fetch-*` headers on outbound
- * main-window requests so origin-checking reverse proxies treat Desktop like native T3 clients.
+ * app-window requests so origin-checking reverse proxies treat Desktop like native T3 clients.
  */
 export function stripDesktopOriginHeaders(
-  policy: MainWindowRequestHeaderPolicy,
-  details: MainWindowRequestHeaderDetails,
+  policy: AppWindowRequestHeaderPolicy,
+  details: AppWindowRequestHeaderDetails,
 ): Record<string, string> | undefined {
-  if (details.webContentsId !== policy.mainWebContentsId) return undefined;
+  if (details.webContentsId === undefined) return undefined;
+  if (!policy.appWebContentsIds.has(details.webContentsId)) return undefined;
   if (isSubframe(details)) return undefined;
   if (!hasExactDesktopOriginHeader(details.requestHeaders, policy.desktopOrigin)) {
     return undefined;
@@ -112,9 +113,9 @@ export function stripDesktopOriginHeaders(
   return nextHeaders;
 }
 
-export function installMainWindowRemoteRequestHeaderPolicy(
+export function installAppWindowRemoteRequestHeaderPolicy(
   session: Pick<Electron.Session, "webRequest">,
-  policy: MainWindowRequestHeaderPolicy,
+  policy: AppWindowRequestHeaderPolicy,
 ): () => void {
   session.webRequest.onBeforeSendHeaders(
     { urls: REMOTE_REQUEST_URL_PATTERNS },

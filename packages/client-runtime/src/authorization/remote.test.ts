@@ -6,7 +6,6 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
@@ -267,7 +266,7 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("names the signed-in Connect account and this device by hash only", () =>
+  it.effect("never names the signed-in Connect account or this device", () =>
     Effect.gen(function* () {
       const fetch = recordedFetch(
         Response.json({ ticket: "ws-ticket", expiresAt: "2026-05-01T12:05:00.000Z" }),
@@ -293,8 +292,9 @@ describe("remote environment authorization", () => {
         ),
       );
 
-      expect(url.searchParams.get("clientOwner")).toBe(hashTelemetryId("user_connect"));
-      expect(url.searchParams.get("clientDevice")).toBe(hashTelemetryId("device-1"));
+      expect(url.searchParams.get("clientOwner")).toBeNull();
+      expect(url.searchParams.get("clientDevice")).toBeNull();
+      expect(url.searchParams.get("wsTicket")).toBe("ws-ticket");
       expect(url.toString()).not.toContain("user_connect");
       expect(url.toString()).not.toContain("device-1");
     }),
@@ -334,38 +334,43 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("keeps analytics out of the handshake when consent is missing or withdrawn", () =>
-    Effect.gen(function* () {
-      let enabled = false;
-      let reads = 0;
-      const connect = resolveDirectBearerWebSocketConnection({
-        wsBaseUrl: "wss://remote.example.com/",
-        bearerToken: "bearer-token",
-        clientMetadata: { label: "Test", surface: "mobile", deviceType: "mobile" },
-        connectionMethod: "direct",
-      }).pipe(
-        Effect.provideService(ClientCapabilities.CloudSession, {
-          identity: Effect.succeedSome({ accountId: "user_connect" }),
-          clerkToken: Effect.succeed("clerk-token"),
-        }),
-        Effect.provideService(ClientCapabilities.AnalyticsDevice, {
-          enabled: () => enabled,
-          id: Effect.gen(function* () {
-            reads++;
-            enabled = false;
-            return yield* Effect.succeedSome("device-1");
+  it.effect(
+    "keeps analytics out of the handshake without consent and never reads the device id",
+    () =>
+      Effect.gen(function* () {
+        let enabled = false;
+        let reads = 0;
+        const connect = resolveDirectBearerWebSocketConnection({
+          wsBaseUrl: "wss://remote.example.com/",
+          bearerToken: "bearer-token",
+          clientMetadata: { label: "Test", surface: "mobile", deviceType: "mobile" },
+          connectionMethod: "direct",
+        }).pipe(
+          Effect.provideService(ClientCapabilities.CloudSession, {
+            identity: Effect.succeedSome({ accountId: "user_connect" }),
+            clerkToken: Effect.succeed("clerk-token"),
           }),
-        }),
-      );
-      const expected = {
-        socketUrl: "wss://remote.example.com/ws",
-        socketHeaders: { authorization: "Bearer bearer-token" },
-      };
-      expect(yield* connect).toEqual(expected);
-      expect(reads).toBe(0);
-      enabled = true;
-      expect(yield* connect).toEqual(expected);
-      expect(reads).toBe(1);
-    }),
+          Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+            enabled: () => enabled,
+            id: Effect.gen(function* () {
+              reads++;
+              return yield* Effect.succeedSome("device-1");
+            }),
+          }),
+        );
+        const expected = {
+          socketUrl: "wss://remote.example.com/ws",
+          socketHeaders: { authorization: "Bearer bearer-token" },
+        };
+        expect(yield* connect).toEqual(expected);
+        enabled = true;
+        const { searchParams } = new URL((yield* connect).socketUrl);
+        expect([...searchParams.keys()].toSorted()).toEqual([
+          "clientDeviceType",
+          "clientSurface",
+          "connectionMethod",
+        ]);
+        expect(reads).toBe(0);
+      }),
   );
 });

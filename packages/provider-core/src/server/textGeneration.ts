@@ -111,6 +111,20 @@ export type ReviewGuideGenerationResult = Omit<
   "headSha" | "generatedAt" | "modelSelection"
 >;
 
+export interface CommandSummaryGenerationInput {
+  /** Where the generator runs, which is not where the command would. */
+  cwd: string;
+  command: string;
+  /** English name of the language to write in. */
+  language: string;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface CommandSummaryGenerationResult {
+  summary: string;
+}
+
 export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
@@ -145,4 +159,9 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  /** Explains a command nobody has approved yet, so a runner must not be able to run it. */
+  readonly generateCommandSummary: (
+    input: CommandSummaryGenerationInput,
+  ) => Effect.Effect<CommandSummaryGenerationResult, TextGenerationError>;
 }
