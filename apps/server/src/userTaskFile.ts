@@ -155,10 +155,9 @@ const priorityOf = (tags: string): UserTaskPriority => {
 const withPriority = (tags: string, priority: UserTaskPriority) =>
   `${tags.replace(PRIORITY_TAG, "")}${priority === "normal" ? "" : ` <!-- triage:${priority} -->`}`;
 
-/**
- * Two tasks can share a title, so ids carry each one's place among them and how many share it.
- * Adding or removing a same-title task changes the remaining ids, so stale ids match nothing.
- */
+/** Two tasks can share a title, so ids carry each one's place and how many share it. Ids of the
+ * remaining same-title tasks only change when their count changes; swapping same-title tasks, or
+ * removing one and adding another, can give the same id to a different task. */
 function withIds(blocks: ReadonlyArray<Block>): ReadonlyArray<readonly [UserTaskId, TaskBlock]> {
   const totals = new Map<string, number>();
   for (const block of blocks) {

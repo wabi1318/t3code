@@ -30,11 +30,9 @@ class TasksFileChanged extends Schema.TaggedError<TasksFileChanged>()("TasksFile
 const isTasksFileChanged = Schema.is(TasksFileChanged);
 const isUserTaskFileError = Schema.is(UserTaskFileError);
 
-/**
- * The user's own to-do list, kept in one Markdown file that people may edit too. Every call reads
- * the file again, so an edit made elsewhere is never overwritten; subscribers see the list after
- * the next change here or made to the file elsewhere.
- */
+/** The user's own to-do list in one Markdown file people may edit. A save rereads and redoes the
+ * change just before replacing it, but an external save between that reread and the replace can
+ * still be lost. Subscribers see changes here and changes made to the file elsewhere. */
 export class UserTasks extends Context.Service<
   UserTasks,
   {
