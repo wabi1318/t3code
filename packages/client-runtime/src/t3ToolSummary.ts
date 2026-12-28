@@ -1666,6 +1666,12 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "user-task-list":
+      label = resolve(done ? msg("Read your tasks") : msg("Tried to read your tasks"));
+      break;
+    case "user-task-update":
+      label = resolve(done ? msg("Updated your tasks") : msg("Tried to update your tasks"));
+      break;
     case "theme-set": {
       const count = selected.length;
       label = done

@@ -549,6 +549,14 @@ import {
   SourceControlSignInPrompt,
   SourceControlSignInResult,
 } from "./sourceControl.ts";
+import {
+  UserTaskChangeInput,
+  UserTaskChangeResult,
+  UserTaskError,
+  UserTaskFileError,
+  UserTaskList,
+  UserTaskListInput,
+} from "./userTask.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -736,6 +744,8 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  userTasksSubscribe: "userTasks.subscribe",
+  userTasksChange: "userTasks.change",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2789,6 +2799,19 @@ const WsHomeWidgetsApplyEditsRpc = Rpc.make(WS_METHODS.homeWidgetsApplyEdits, {
   error: Schema.Union([HomeWidgetError, EnvironmentAuthorizationError]),
 });
 
+const WsUserTasksSubscribeRpc = Rpc.make(WS_METHODS.userTasksSubscribe, {
+  payload: UserTaskListInput,
+  success: UserTaskList,
+  error: Schema.Union([UserTaskFileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsUserTasksChangeRpc = Rpc.make(WS_METHODS.userTasksChange, {
+  payload: UserTaskChangeInput,
+  success: UserTaskChangeResult,
+  error: Schema.Union([UserTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2956,6 +2979,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsUserTasksSubscribeRpc,
+  WsUserTasksChangeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

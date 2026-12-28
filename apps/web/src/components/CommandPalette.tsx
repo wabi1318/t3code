@@ -77,6 +77,7 @@ import {
   FolderPlusIcon,
   MessageSquareDashedIcon,
   LinkIcon,
+  ListTodoIcon,
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
@@ -2177,6 +2178,17 @@ function OpenCommandPaletteDialog(props: {
     icon: <SquareKanbanIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/board" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:tasks",
+    searchTerms: ["tasks", "todo", "to-do", "to do", "list", "reminders"],
+    title: gt`Open tasks`,
+    icon: <ListTodoIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/tasks" });
     },
   });
 

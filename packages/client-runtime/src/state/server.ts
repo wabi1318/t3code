@@ -1795,6 +1795,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    userTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:user-tasks:live",
+      tag: WS_METHODS.userTasksSubscribe,
+    }),
     usageModelRates: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-model-rates",
       tag: WS_METHODS.serverGetUsageModelRates,
@@ -2202,6 +2206,12 @@ export function createServerEnvironmentAtoms<R, E>(
     deleteHomeWidget: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:delete",
       tag: WS_METHODS.homeWidgetsDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    changeUserTasks: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:user-tasks:change",
+      tag: WS_METHODS.userTasksChange,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
