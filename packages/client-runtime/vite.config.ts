@@ -19,6 +19,8 @@ export default defineConfig({
   },
   test: {
     ...testWorkerLimit(),
+    // GitHub's runners take 4 to 5 seconds on the routing benchmark, at Vitest's 5 second default.
+    testTimeout: 15_000,
     environment: "node",
     include: ["src/**/*.test.ts", "stories/**/*.story.ts", "benchmarks/**/*.test.ts"],
     setupFiles: [
