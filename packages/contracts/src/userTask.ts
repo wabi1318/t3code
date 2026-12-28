@@ -10,7 +10,10 @@ import {
 // The user's own to-do list, not agent work: delegated tasks, scheduled tasks and an agent's
 // plan are separate features.
 
-/** Derived from the title, so it survives moves and restarts but changes when the task is renamed. */
+/**
+ * Derived from the title and how many tasks share it, so it survives moves and restarts but
+ * changes when the task is renamed or a same-title task is added or removed.
+ */
 export const UserTaskId = TrimmedNonEmptyString.pipe(Schema.brand("UserTaskId"));
 export type UserTaskId = typeof UserTaskId.Type;
 
@@ -61,7 +64,7 @@ export const UserTaskChangeInput = Schema.Struct({
           }),
         ),
       }),
-    ),
+    ).check(Schema.isMaxLength(100)),
   ),
   edit: Schema.optionalKey(
     Schema.Array(
@@ -72,7 +75,7 @@ export const UserTaskChangeInput = Schema.Struct({
         status: Schema.optionalKey(UserTaskStatus),
         priority: Schema.optionalKey(UserTaskPriority),
       }),
-    ),
+    ).check(Schema.isMaxLength(100)),
   ),
   move: Schema.optionalKey(
     Schema.Struct({
@@ -80,7 +83,7 @@ export const UserTaskChangeInput = Schema.Struct({
       beforeId: Schema.NullOr(UserTaskId).annotate({ description: "Null moves it last." }),
     }),
   ),
-  remove: Schema.optionalKey(Schema.Array(UserTaskId)),
+  remove: Schema.optionalKey(Schema.Array(UserTaskId).check(Schema.isMaxLength(100))),
 });
 export type UserTaskChangeInput = typeof UserTaskChangeInput.Type;
 

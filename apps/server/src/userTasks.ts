@@ -16,7 +16,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -94,47 +93,37 @@ const make = Effect.gen(function* () {
     }).pipe(Stream.unwrap);
   };
 
-  const watcherState = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
-  const watcherStartLock = yield* Semaphore.make(1);
+  let activeWatcher: Deferred.Deferred<void> | undefined;
 
-  const ensureWatcher = Effect.gen(function* () {
-    const current = yield* Ref.get(watcherState);
-    if (current !== undefined) {
-      yield* Deferred.await(current);
-      return;
-    }
-    yield* watcherStartLock
-      .withPermits(1)(
-        Effect.gen(function* () {
-          const locked = yield* Ref.get(watcherState);
-          if (locked !== undefined) {
-            yield* Deferred.await(locked);
-            return;
-          }
-          const ready = yield* Deferred.make<void>();
-          const markReady = () => Deferred.doneUnsafe(ready, Exit.void);
-          yield* Ref.set(watcherState, ready);
-          yield* watchForChanges(ready).pipe(
-            Stream.debounce(Duration.millis(100)),
-            Stream.runForEach(() => PubSub.publish(changes, undefined)),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
-            ),
-            Effect.ensuring(
-              Ref.update(watcherState, (active) => (active === ready ? undefined : active)).pipe(
-                Effect.andThen(Effect.sync(markReady)),
-              ),
-            ),
-            Effect.forkIn(watcherScope),
-          );
-          yield* Deferred.await(ready);
-        }),
-      )
-      .pipe(
+  const ensureWatcher = Effect.suspend(() => {
+    if (activeWatcher !== undefined) return Deferred.await(activeWatcher);
+    const ready = Deferred.makeUnsafe<void>();
+    const finish = Effect.sync(() => {
+      if (activeWatcher === ready) activeWatcher = undefined;
+      Deferred.doneUnsafe(ready, Exit.void);
+    });
+    return Effect.gen(function* () {
+      activeWatcher = ready;
+      yield* watchForChanges(ready).pipe(
+        Stream.debounce(Duration.millis(100)),
+        Stream.runForEach(() => PubSub.publish(changes, undefined)),
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
         ),
+        Effect.ensuring(finish),
+        Effect.forkIn(watcherScope),
       );
+    }).pipe(
+      Effect.uninterruptible,
+      Effect.catchCause((cause) =>
+        finish.pipe(
+          Effect.andThen(
+            Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
+          ),
+        ),
+      ),
+      Effect.andThen(Deferred.await(ready)),
+    );
   });
 
   const subscribe: UserTasks["Service"]["subscribe"] = () =>

@@ -155,14 +155,22 @@ const priorityOf = (tags: string): UserTaskPriority => {
 const withPriority = (tags: string, priority: UserTaskPriority) =>
   `${tags.replace(PRIORITY_TAG, "")}${priority === "normal" ? "" : ` <!-- triage:${priority} -->`}`;
 
-/** Two tasks can share a title, so later ones carry their place among them. */
+/**
+ * Two tasks can share a title, so ids carry each one's place among them and how many share it.
+ * Adding or removing a same-title task changes the remaining ids, so stale ids match nothing.
+ */
 function withIds(blocks: ReadonlyArray<Block>): ReadonlyArray<readonly [UserTaskId, TaskBlock]> {
+  const totals = new Map<string, number>();
+  for (const block of blocks) {
+    if (isTask(block)) totals.set(block.title, (totals.get(block.title) ?? 0) + 1);
+  }
   const seen = new Map<string, number>();
   return blocks.filter(isTask).map((block) => {
     const digest = NodeCrypto.createHash("sha256").update(block.title).digest("hex").slice(0, 10);
-    const count = (seen.get(digest) ?? 0) + 1;
-    seen.set(digest, count);
-    return [UserTaskId.make(count === 1 ? digest : `${digest}-${count}`), block];
+    const position = (seen.get(block.title) ?? 0) + 1;
+    seen.set(block.title, position);
+    const total = totals.get(block.title)!;
+    return [UserTaskId.make(total === 1 ? digest : `${digest}-${position}-${total}`), block];
   });
 }
 

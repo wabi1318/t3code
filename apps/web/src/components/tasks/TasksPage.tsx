@@ -18,7 +18,7 @@ import { PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironmentLabel, useEnvironments } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -154,7 +154,12 @@ export function TasksPage() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-3">
               <div className="flex max-w-4xl flex-col gap-1.5">
-                <AddTaskInput disabled={!canAdd} onAdd={add} />
+                <AddTaskInput
+                  environmentId={home}
+                  named={lists.length > 1}
+                  disabled={!canAdd}
+                  onAdd={add}
+                />
                 {sections.map((section) =>
                   section.error !== null ? (
                     <p key={section.environmentId} role="alert" className="px-2.5 py-2 text-sm">
@@ -208,11 +213,14 @@ function NoTaskEnvironment() {
 }
 
 function AddTaskInput(props: {
+  readonly environmentId: EnvironmentId;
+  readonly named: boolean;
   readonly disabled: boolean;
   /** Resolves true once the task is saved. */
   readonly onAdd: (title: string) => Promise<boolean>;
 }) {
   const gt = useGT();
+  const label = useEnvironmentLabel(props.environmentId);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const add = async () => {
@@ -246,6 +254,13 @@ function AddTaskInput(props: {
           void add();
         }}
       />
+      {props.named && label !== null ? (
+        <InputGroupAddon align="inline-end" className="min-w-0 max-w-44">
+          <span dir="auto" className="min-w-0 truncate text-xs text-muted-foreground">
+            {label}
+          </span>
+        </InputGroupAddon>
+      ) : null}
     </InputGroup>
   );
 }

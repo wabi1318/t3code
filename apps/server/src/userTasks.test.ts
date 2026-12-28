@@ -121,11 +121,22 @@ describe("tasks file", () => {
 
   it("tells apart tasks with the same title", () => {
     const text = "- [ ] Call\n- [ ] Call\n";
-    const [, second] = parseUserTasks(text);
+    const [first, second] = parseUserTasks(text);
     assert.strictEqual(
       change(text, { edit: [{ id: second!.id, status: "done" }] }).text,
       "- [ ] Call\n- [x] Call\n",
     );
+
+    const remaining = "- [ ] Call\n";
+    for (const input of [
+      { edit: [{ id: first!.id, status: "done" as const }] },
+      { remove: [first!.id] },
+    ]) {
+      const result = changeUserTasks(remaining, input);
+      assert.strictEqual(Result.isFailure(result) && result.failure._tag, "UserTaskNotFoundError");
+      assert.strictEqual(parseUserTasks(remaining)[0]?.status, "todo");
+      assert.strictEqual(change(remaining, {}).text, remaining);
+    }
   });
 
   it("refuses a whole change when one part of it cannot apply", () => {
