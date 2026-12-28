@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -149,6 +150,18 @@ const layer = UserTasks.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
+const layerWithTaskFs = (taskFs: FileSystem.FileSystem, path: Path.Path) =>
+  UserTasks.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, taskFs), Layer.succeed(Path.Path, path)),
+    ),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-user-tasks-watch-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+
 const layerWithWatch = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -169,16 +182,7 @@ const layerWithWatch = (
         }),
       ),
   });
-  return UserTasks.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, taskFs), Layer.succeed(Path.Path, path)),
-    ),
-    Layer.provideMerge(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-user-tasks-watch-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    ),
-  );
+  return layerWithTaskFs(taskFs, path);
 };
 
 it.layer(layer)("UserTasks", (it) => {
@@ -322,5 +326,107 @@ it.effect("shows a plain tasks file created after startup", () =>
       yield* Deferred.await(created);
       assert.deepStrictEqual(yield* Fiber.join(lists), [[], ["Created"]]);
     }).pipe(Effect.provide(layerWithWatch(fs, path, watching, event)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reapplies a change when the tasks file changes before the write", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    let raced = false;
+    const racingFs = FileSystem.FileSystem.of({
+      ...fs,
+      readLink: (filePath) =>
+        raced
+          ? fs.readLink(filePath)
+          : Effect.gen(function* () {
+              raced = true;
+              yield* fs.writeFileString(filePath, "- [ ] External\n");
+              return yield* fs.readLink(filePath);
+            }),
+    });
+    yield* Effect.gen(function* () {
+      const userTasks = yield* UserTasks.UserTasks;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const tasksPath = path.join(stateDir, "todo.md");
+      yield* fs.writeFileString(tasksPath, "- [ ] Before\n");
+
+      const result = yield* userTasks.change({ add: [{ title: "From T3" }] });
+      assert.deepStrictEqual(
+        result.tasks.map(({ title }) => title),
+        ["External", "From T3"],
+      );
+      assert.equal(yield* fs.readFileString(tasksPath), "- [ ] External\n- [ ] From T3\n");
+    }).pipe(Effect.provide(layerWithTaskFs(racingFs, path)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("retries watching after a failed watch", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const watching = yield* Deferred.make<string>();
+    const event = yield* Deferred.make<void>();
+    let watches = 0;
+    const taskFs = FileSystem.FileSystem.of({
+      ...fs,
+      watch: (directory, options) => {
+        watches += 1;
+        if (watches === 1) {
+          return Stream.fail(
+            PlatformError.systemError({
+              _tag: "Unknown",
+              module: "FileSystem",
+              method: "watch",
+              description: "watch failed",
+              pathOrDescriptor: directory,
+            }),
+          );
+        }
+        return Stream.unwrap(
+          Effect.gen(function* () {
+            yield* Deferred.succeed(watching, directory);
+            options?.onReady?.();
+            return Stream.fromEffect(Deferred.await(event)).pipe(
+              Stream.map(() => ({ _tag: "Update", path: "todo.md" }) as const),
+              Stream.concat(Stream.never),
+            );
+          }),
+        );
+      },
+    });
+    yield* Effect.gen(function* () {
+      const userTasks = yield* UserTasks.UserTasks;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const tasksPath = path.join(stateDir, "todo.md");
+
+      const first = yield* userTasks.subscribe().pipe(Stream.take(1), Stream.runCollect);
+      assert.deepStrictEqual(first[0]?.tasks, []);
+
+      const subscribed = yield* Deferred.make<void>();
+      const created = yield* Deferred.make<void>();
+      const lists = yield* userTasks.subscribe().pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.map(({ tasks }) => tasks.map(({ title }) => title)),
+        Stream.tap((titles) =>
+          titles.includes("Added") ? Deferred.succeed(created, undefined) : Effect.void,
+        ),
+        Stream.takeUntil((titles) => titles.includes("Added")),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(subscribed);
+      assert.equal(yield* Deferred.await(watching), stateDir);
+
+      yield* fs.writeFileString(tasksPath, "- [ ] Added\n");
+      yield* Deferred.succeed(event, undefined).pipe(
+        Effect.delay(1),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.await(created);
+      assert.deepStrictEqual(yield* Fiber.join(lists), [[], ["Added"]]);
+      assert.equal(watches, 2);
+    }).pipe(Effect.provide(layerWithTaskFs(taskFs, path)));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

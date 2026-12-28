@@ -16,12 +16,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "./config.ts";
 import { changeUserTasks, parseUserTasks } from "./userTaskFile.ts";
+
+const CHANGE_ATTEMPTS = 5;
+
+class TasksFileChanged extends Schema.TaggedError<TasksFileChanged>()("TasksFileChanged", {}) {}
+const isTasksFileChanged = Schema.is(TasksFileChanged);
+const isUserTaskFileError = Schema.is(UserTaskFileError);
 
 /**
  * The user's own to-do list, kept in one Markdown file that people may edit too. Every call reads
@@ -82,31 +90,52 @@ const make = Effect.gen(function* () {
             path.resolve(directory, event.path) === resolvedTargetPath,
         ),
         Stream.as(undefined),
-        Stream.ensuring(Effect.sync(markReady)),
       );
     }).pipe(Stream.unwrap);
   };
 
-  const ensureWatcher = yield* Effect.cached(
-    Effect.gen(function* () {
-      const ready = yield* Deferred.make<void>();
-      const markReady = () => Deferred.doneUnsafe(ready, Exit.void);
-      yield* watchForChanges(ready).pipe(
-        Stream.debounce(Duration.millis(100)),
-        Stream.runForEach(() => PubSub.publish(changes, undefined)),
+  const watcherState = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+  const watcherStartLock = yield* Semaphore.make(1);
+
+  const ensureWatcher = Effect.gen(function* () {
+    const current = yield* Ref.get(watcherState);
+    if (current !== undefined) {
+      yield* Deferred.await(current);
+      return;
+    }
+    yield* watcherStartLock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const locked = yield* Ref.get(watcherState);
+          if (locked !== undefined) {
+            yield* Deferred.await(locked);
+            return;
+          }
+          const ready = yield* Deferred.make<void>();
+          const markReady = () => Deferred.doneUnsafe(ready, Exit.void);
+          yield* Ref.set(watcherState, ready);
+          yield* watchForChanges(ready).pipe(
+            Stream.debounce(Duration.millis(100)),
+            Stream.runForEach(() => PubSub.publish(changes, undefined)),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
+            ),
+            Effect.ensuring(
+              Ref.update(watcherState, (active) => (active === ready ? undefined : active)).pipe(
+                Effect.andThen(Effect.sync(markReady)),
+              ),
+            ),
+            Effect.forkIn(watcherScope),
+          );
+          yield* Deferred.await(ready);
+        }),
+      )
+      .pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
         ),
-        Effect.ensuring(Effect.sync(markReady)),
-        Effect.forkIn(watcherScope),
       );
-      yield* Deferred.await(ready);
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not watch the tasks file for external changes.", { cause }),
-      ),
-    ),
-  );
+  });
 
   const subscribe: UserTasks["Service"]["subscribe"] = () =>
     Stream.unwrap(
@@ -121,19 +150,46 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const writeIfUnchanged = (expected: string, contents: string) =>
+    writeFileStringAtomically({
+      filePath,
+      contents,
+      beforeRename: read.pipe(
+        Effect.flatMap((current) =>
+          current === expected ? Effect.void : Effect.fail(new TasksFileChanged()),
+        ),
+      ),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((cause) =>
+        isTasksFileChanged(cause) || isUserTaskFileError(cause)
+          ? cause
+          : new UserTaskFileError({ operation: "write", cause }),
+      ),
+    );
+
   const change: UserTasks["Service"]["change"] = Effect.fn("UserTasks.change")(
     function* (input) {
-      const text = yield* read;
-      const next = yield* Effect.fromResult(changeUserTasks(text, input));
-      if (next.text !== text) {
-        yield* writeFileStringAtomically({ filePath, contents: next.text }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, path),
-          Effect.mapError((cause) => new UserTaskFileError({ operation: "write", cause })),
-        );
-        yield* PubSub.publish(changes, undefined);
-      }
-      return { tasks: next.tasks, changedIds: next.changedIds };
+      const result = yield* Effect.gen(function* () {
+        const text = yield* read;
+        const next = yield* Effect.fromResult(changeUserTasks(text, input));
+        if (next.text !== text) {
+          yield* writeIfUnchanged(text, next.text);
+          yield* PubSub.publish(changes, undefined);
+        }
+        return { tasks: next.tasks, changedIds: next.changedIds };
+      }).pipe(
+        Effect.retry({
+          times: CHANGE_ATTEMPTS - 1,
+          while: isTasksFileChanged,
+        }),
+        Effect.catchTags({
+          TasksFileChanged: (error) =>
+            Effect.fail(new UserTaskFileError({ operation: "write", cause: error })),
+        }),
+      );
+      return result;
     },
     // Uninterruptible so a cancelled request cannot write without telling subscribers.
     Effect.uninterruptible,
