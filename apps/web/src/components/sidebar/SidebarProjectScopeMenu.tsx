@@ -1,10 +1,8 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { part, plural, T, useGT } from "gt-react";
 import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
 import {
@@ -13,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
   useImperativeHandle,
+  type RefObject,
   useReducer,
   useRef,
   useState,
@@ -73,6 +72,7 @@ export interface SidebarProjectScopeMenuHandle {
 
 export interface SidebarProjectScopeMenuProps {
   readonly ref?: Ref<SidebarProjectScopeMenuHandle>;
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
@@ -95,6 +95,7 @@ export interface SidebarProjectScopeMenuProps {
  */
 export function SidebarProjectScopeMenu({
   ref,
+  triggerRef,
   environments,
   excludedEnvironmentIds,
   onChangeEnvironmentFilter,
@@ -288,6 +289,7 @@ export function SidebarProjectScopeMenu({
       }}
     >
       <ComboboxTrigger
+        ref={triggerRef}
         render={
           <SidebarHeaderIconButton
             label={

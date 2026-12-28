@@ -1,9 +1,8 @@
-import { pipe } from "effect/Function";
+import type { PullRequestState } from "@t3tools/contracts/pullRequest";
 import type {
-  PullRequestState,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadPullRequest";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   isThreadPullRequestDismissed,
@@ -72,7 +71,7 @@ export function resolveThreadPullRequestsToOpen(input: {
   const visible = visibleThreadPullRequests(allLinks);
   const currentLink = resolveThreadCurrentPullRequestLink(visible);
   const currentKey = currentLink ? threadPullRequestKeyOf(currentLink) : null;
-  const orderedLinks = pipe(visible, resolveThreadPullRequestChains, pullRequestListLines).map(
+  const orderedLinks = pullRequestListLines(resolveThreadPullRequestChains(visible)).map(
     (line) => line.link,
   );
   const sortedLinks =

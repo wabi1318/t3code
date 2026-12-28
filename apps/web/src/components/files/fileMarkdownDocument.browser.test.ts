@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { EditorView } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { createElement } from "react";
 import { render } from "../../../test/render";
 import { isMacPlatform } from "~/lib/utils";

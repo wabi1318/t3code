@@ -1,15 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import {
-  type ModelSelection,
-  type OrchestrationV2TurnItem,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  RuntimeRequestId,
-  type ServerProvider,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { RunId, RuntimeRequestId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

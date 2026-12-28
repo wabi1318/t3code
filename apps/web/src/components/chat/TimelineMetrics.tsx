@@ -1,6 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { useNowSecond } from "~/hooks/useNowSecond";
-import { AuthDiagnosticsReadScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";

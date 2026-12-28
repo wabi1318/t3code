@@ -8,7 +8,10 @@ import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import { mSource, msg } from "gt-react";
 import { type MessageResolver } from "~/i18n/messages";
-import type { OrchestrationV2ProjectedTurnItem, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 export type WorkTimelineStatus = "pending" | "in_progress" | "completed" | "failed" | "stopped";

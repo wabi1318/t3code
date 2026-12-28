@@ -1,4 +1,5 @@
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type ThreadContextBlock } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
+import { type ThreadContextBlock } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";

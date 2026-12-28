@@ -37,7 +37,15 @@ export function makeTurnUsageCheckpoints() {
         now < deadline &&
         // Blank both sides: Equal treats a missing key and an undefined one as different.
         Equal.equals(
-          { ...turn, tokenUsage: undefined, turnTokenUsage: undefined },
+          {
+            ...turn,
+            tokenUsage: undefined,
+            turnTokenUsage: undefined,
+            // A weak ref can move with every reply. It waits with the counters.
+            ...(turn.nativeTurnRef?.strength === "weak"
+              ? { nativeTurnRef: previous.nativeTurnRef }
+              : {}),
+          },
           { ...previous, tokenUsage: undefined, turnTokenUsage: undefined },
         )
       ) {

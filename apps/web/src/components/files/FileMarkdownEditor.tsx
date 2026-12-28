@@ -28,7 +28,10 @@ import {
 import { syntaxTree } from "@codemirror/language";
 
 import { msg, T, useMessages, type M } from "gt-react";
-import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+import ChatMarkdown from "~/components/ChatMarkdown";
+import { fileMarkdownBaseDir } from "./FileMarkdownPreview";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { observeResize } from "~/lib/observeResize";
 import {
@@ -46,7 +49,12 @@ import {
 } from "./fileMarkdownDocument";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
 
-type PreviewProps = Parameters<typeof FileMarkdownPreview>[0];
+interface PreviewProps {
+  readonly cwd: string;
+  readonly relativePath: string;
+  readonly threadRef: ScopedThreadRef;
+  readonly workspaceMutationId: string | null;
+}
 // 閉じて開き直したファイルを、読み取り専用の表示と同じく前に読んでいた行から表示する。
 const savedPositions = createPositionMemory<{ readonly pos: number; readonly offset: number }>();
 function findScrollParent(element: HTMLElement): HTMLElement | null {
@@ -56,7 +64,8 @@ function findScrollParent(element: HTMLElement): HTMLElement | null {
   }
   return null;
 }
-type MarkdownEditorProps = Omit<PreviewProps, "onTaskListChange"> & {
+type MarkdownEditorProps = PreviewProps & {
+  readonly text: string;
   readonly onChange: (text: string) => void;
   readonly editorOrigin?: object | undefined;
   readonly updateOrigin?: object | undefined;
@@ -147,7 +156,7 @@ const MarkdownPreviewBlock = memo(function MarkdownPreviewBlock({
   entry,
   store,
   ...preview
-}: Omit<PreviewProps, "text" | "onTaskListChange"> & {
+}: PreviewProps & {
   readonly entry: PreviewEntry;
   readonly store: ReturnType<typeof createPreviewStore>;
 }) {
@@ -169,9 +178,12 @@ const MarkdownPreviewBlock = memo(function MarkdownPreviewBlock({
           <T>Click the text to edit the Markdown source for this file with footnotes.</T>
         </div>
       ) : null}
-      <FileMarkdownPreview
-        {...preview}
-        text={text}
+      <ChatMarkdown
+        text={maskMarkdownFrontmatter(text)}
+        cwd={preview.cwd}
+        imageBaseDir={fileMarkdownBaseDir(preview.cwd, preview.relativePath)}
+        threadRef={preview.threadRef}
+        workspaceMutationId={preview.workspaceMutationId}
         className="chat-markdown"
         onTaskListChange={({ markerOffset, checked }) =>
           toggleMarkdownTask(view, view.posAtDOM(element) + markerOffset, checked)

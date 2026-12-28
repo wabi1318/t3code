@@ -1,8 +1,8 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   type ThreadLinkedPullRequest,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadPullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveThreadPullRequestsToOpen } from "./threadPullRequestPicker.logic";

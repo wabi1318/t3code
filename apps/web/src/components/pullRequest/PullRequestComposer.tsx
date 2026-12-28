@@ -1,10 +1,10 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestReviewVerdict,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { CheckIcon, ChevronDownIcon, MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, select } from "gt-react";
 import { useRef, useState, type RefObject } from "react";

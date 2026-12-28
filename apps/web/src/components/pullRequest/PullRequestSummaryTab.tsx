@@ -7,16 +7,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { workflowRunsAboutPullRequest } from "@t3tools/client-runtime/workflows";
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  type EnvironmentId,
   type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
   type PullRequestConversationThread,
-  type ScopedThreadRef,
   pullRequestConversationThreads,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,
@@ -88,7 +88,6 @@ import {
 import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
 import {
   filterPullRequestConversationItems,
-  isPullRequestCommentFinished,
   latestPullRequestReviewOutcomes,
   orderPullRequestComments,
   pagePullRequestConversationItems,
@@ -119,6 +118,7 @@ import {
   pullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { PullRequestReactionBar } from "./PullRequestReactions";
+import { isGitLabApprovalWithdrawal } from "@t3tools/client-runtime/pull-request-activity-filter";
 import { canReactPullRequestComment } from "@t3tools/client-runtime/pull-request-reactions";
 import { PullRequestResolveThreadButton } from "./PullRequestResolveThreadButton";
 import { PullRequestConversationGhost } from "./PullRequestGhosts";
@@ -783,7 +783,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const unresolvedCount = pullRequestConversationThreads(detail).filter(
     (thread) => !thread.isResolved && thread.comments.length > 0,
   ).length;
-  const reviewOutcomes = latestPullRequestReviewOutcomes(detail.comments, detail.commits);
+  const reviewOutcomes = latestPullRequestReviewOutcomes(detail);
   // Host login casing varies; normalize to preserve verdicts and deduplicate reviewers.
   const outcomeByLogin = new Map(
     reviewOutcomes.flatMap((entry) =>
@@ -957,7 +957,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                           {pullRequestReviewOutcomeStaleLabel(outcome, resolve)}
                         </span>
                       ) : (
-                        <PullRequestReviewOutcomeBadge outcome={outcome} />
+                        <PullRequestReviewOutcomeBadge outcome={outcome} historical={false} />
                       ))}
                     {actor && outstanding ? (
                       outstanding.has(reviewerKey(actor.login)) ? (
@@ -1285,7 +1285,10 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
             <CommentIdentity comment={comment} detail={detail} threadRef={threadRef} />
             {outcome ? (
-              <PullRequestReviewOutcomeBadge outcome={outcome} />
+              <PullRequestReviewOutcomeBadge
+                outcome={outcome}
+                historical={comment.approvalConfirmed === false}
+              />
             ) : comment.reviewState ? (
               <span>{reviewStateLabel(comment.reviewState, resolve)}</span>
             ) : null}
@@ -1341,7 +1344,11 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
       item.kind === "thread" && item.hasMoreReplies ? (
         <PullRequestMoreReplies {...item} threadRef={threadRef} />
       ) : null;
-    if (isPullRequestCommentFinished(comment, thread)) {
+    if (
+      thread?.isResolved ||
+      (pullRequestReviewOutcome(comment.reviewState) === "dismissed" &&
+        !isGitLabApprovalWithdrawal(comment, detail.provider))
+    ) {
       const chat = chatSubject(comment, thread);
       return (
         <CollapsedComment

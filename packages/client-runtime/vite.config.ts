@@ -1,8 +1,26 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
+import { testWorkerLimit } from "../shared/src/testing/workerLimit.ts";
+
 export default defineConfig({
+  run: {
+    tasks: {
+      test: {
+        command: "vp test run",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
+    },
+  },
   test: {
+    ...testWorkerLimit(),
+    // GitHub's runners take 4 to 5 seconds on the routing benchmark, at Vitest's 5 second default.
+    testTimeout: 15_000,
     environment: "node",
     include: ["src/**/*.test.ts", "stories/**/*.story.ts", "benchmarks/**/*.test.ts"],
     setupFiles: [

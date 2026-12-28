@@ -1,4 +1,5 @@
-import { ClientSettingsSchema, normalizePersistedClientSettings } from "@t3tools/contracts";
+import { normalizePersistedClientSettings } from "@t3tools/contracts/settings";
+import { ClientSettingsSchema } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

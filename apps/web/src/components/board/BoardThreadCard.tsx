@@ -3,6 +3,7 @@ import {
   formatWorkingDurationLabel,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { canSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
@@ -10,7 +11,8 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -27,7 +29,6 @@ import { memo, useState } from "react";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { cn } from "../../lib/utils";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -269,7 +270,7 @@ export const BoardThreadCard = memo(function BoardThreadCard(props: {
         <span className="min-w-0 truncate">{modelLabel}</span>
         <span aria-hidden>·</span>
         <span className="shrink-0">
-          {formatElapsedDurationLabel(timestamp, Date.parse(now), messages) ||
+          {formatCompactRelativeTime(timestamp, messages, Date.parse(now)) ||
             gt({ context: "relative time, the moment that just passed" })`now`}
         </span>
         <div className="relative z-10 ml-auto flex h-6 shrink-0 items-center gap-0.5">

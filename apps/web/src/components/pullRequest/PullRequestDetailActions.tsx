@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestMergeMethod,
   PullRequestUpdateMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { CheckIcon, ChevronDownIcon, FolderGit2Icon, GitBranchIcon, PlayIcon } from "lucide-react";
 import { Select, T, useGT } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { AnimatedWidth } from "~/components/AnimatedWidth";
 import { cn } from "~/lib/utils";

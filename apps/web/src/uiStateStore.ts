@@ -1,5 +1,6 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { EnvironmentId, PullRequestMergeMethod } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
@@ -8,6 +9,7 @@ import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state
 import { acquireSharedLock } from "./lib/sharedLock";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
+const TAB_PROJECT_SCOPE_KEY = "t3code:sidebar-project-scope:v1";
 const isEnvironmentId = Schema.is(EnvironmentId);
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
@@ -194,6 +196,25 @@ function readPersistedState(): UiState {
   return readStoredUiState() ?? initialState;
 }
 
+function writeTabProjectScope(projectKeys: readonly string[]): void {
+  try {
+    window.sessionStorage.setItem(TAB_PROJECT_SCOPE_KEY, JSON.stringify(projectKeys));
+  } catch {}
+}
+
+// Each tab keeps its own project filter across reloads. The shared copy seeds
+// new tabs and app launches, where sessionStorage starts empty.
+function withTabProjectScope(shared: UiState): UiState {
+  try {
+    const raw = window.sessionStorage.getItem(TAB_PROJECT_SCOPE_KEY);
+    if (raw !== null) {
+      return { ...shared, sidebarProjectScopeKeys: sanitizeStringArray(JSON.parse(raw)) };
+    }
+  } catch {}
+  writeTabProjectScope(shared.sidebarProjectScopeKeys);
+  return shared;
+}
+
 export function persistState(state: UiState): boolean {
   if (typeof window === "undefined") {
     return false;
@@ -260,9 +281,14 @@ const UI_STATE_LOCK = "t3code:ui-state";
 // Storage that keeps refusing writes, such as a full quota, must not grow the replay without end.
 const MAX_UNSAVED_UI_STATE_CHANGES = 200;
 const UI_STATE_KEYS = Object.keys(initialState) as Array<keyof UiState>;
+// The project filter belongs to the tab, so another window's save never changes the one shown.
+const SHARED_UI_STATE_KEYS = UI_STATE_KEYS.filter((key) => key !== "sidebarProjectScopeKeys");
 
 // Only changed slices get new values, so selectors on the others do not re-render.
-function showUiState(next: UiState, keys: ReadonlyArray<keyof UiState> = UI_STATE_KEYS): void {
+function showUiState(
+  next: UiState,
+  keys: ReadonlyArray<keyof UiState> = SHARED_UI_STATE_KEYS,
+): void {
   const current = useUiStateStore.getState();
   const changed: Partial<UiState> = {};
   for (const key of keys) {
@@ -350,7 +376,7 @@ function savePendingUiStateChanges(): void {
   lastStoredUiState = result.saved;
   showUiState(
     result.saved,
-    UI_STATE_KEYS.filter((key) => !Equal.equals(result.before[key], previous[key])),
+    SHARED_UI_STATE_KEYS.filter((key) => !Equal.equals(result.before[key], previous[key])),
   );
 }
 
@@ -562,7 +588,7 @@ export const useUiStateStore = create<UiStateStore>((set) => {
     debouncedSaveUiState.maybeExecute();
   };
   return {
-    ...lastStoredUiState,
+    ...withTabProjectScope(lastStoredUiState),
     markThreadVisited: (threadId, visitedAt) =>
       change((state) => markThreadVisited(state, threadId, visitedAt)),
     markThreadUnread: (threadId, latestTurnCompletedAt) =>
@@ -578,6 +604,12 @@ export const useUiStateStore = create<UiStateStore>((set) => {
     reorderProjects: (groups, from, to) =>
       change((state) => reorderProjects(state, groups, from, to)),
   };
+});
+
+useUiStateStore.subscribe((state, previous) => {
+  if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) {
+    writeTabProjectScope(state.sidebarProjectScopeKeys);
+  }
 });
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {

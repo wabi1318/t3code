@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useLocale } from "gt-react";
 
 import type { PendingApproval } from "../../session-logic";

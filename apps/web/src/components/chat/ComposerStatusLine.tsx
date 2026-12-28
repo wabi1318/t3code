@@ -4,7 +4,7 @@ import {
   type ContextWindowSnapshot,
   type PromptCacheUsage,
 } from "@t3tools/client-runtime/state/context-window";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { part, plural, useGT } from "gt-react";
 import { Fragment, useState } from "react";
 

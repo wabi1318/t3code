@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -241,6 +241,30 @@ describe("uiStateStore persistence", () => {
     });
   });
 
+  it("restores each tab's own project filter after a reload", async () => {
+    const openTab = () =>
+      Object.assign(new EventTarget(), {
+        localStorage: localStorageStub,
+        sessionStorage: createLocalStorageStub(),
+      });
+    const load = async (tab: ReturnType<typeof openTab>) => {
+      vi.stubGlobal("window", tab);
+      vi.stubGlobal("sessionStorage", tab.sessionStorage);
+      vi.resetModules();
+      return (await import("./uiStateStore")).useUiStateStore;
+    };
+    const tabA = openTab();
+    const tabB = openTab();
+
+    (await load(tabA)).getState().setSidebarProjectScopeKeys(["project-a"]);
+    tabA.dispatchEvent(new Event("beforeunload"));
+    (await load(tabB)).getState().setSidebarProjectScopeKeys(["project-b"]);
+    tabB.dispatchEvent(new Event("beforeunload"));
+
+    expect((await load(tabB)).getState().sidebarProjectScopeKeys).toEqual(["project-b"]);
+    expect((await load(tabA)).getState().sidebarProjectScopeKeys).toEqual(["project-a"]);
+  });
+
   it("persists raw UI preferences including thread visit markers", () => {
     const state = makeUiState({
       sidebarExcludedEnvironmentIds: [EnvironmentId.make("studio")],
@@ -361,11 +385,15 @@ describe("uiStateStore persistence", () => {
       // The store listens to the page it loads in.
       const { useUiStateStore: store } = await import("./uiStateStore");
       store.getState().setProjectExpanded("mine", false);
-      persistState(makeUiState({ projectOrder: ["theirs"] }));
+      persistState(
+        makeUiState({ projectOrder: ["theirs"], sidebarProjectScopeKeys: ["their-filter"] }),
+      );
       page.dispatchEvent(Object.assign(new Event("storage"), { key: PERSISTED_STATE_KEY }));
 
       expect(store.getState().projectOrder).toEqual(["theirs"]);
       expect(store.getState().projectExpandedById).toEqual({ mine: false });
+      // The project filter stays this window's own.
+      expect(store.getState().sidebarProjectScopeKeys).toEqual([]);
 
       // Clearing all storage reports no key.
       localStorageStub.clear();

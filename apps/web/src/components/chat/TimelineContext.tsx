@@ -5,9 +5,9 @@ import {
 } from "@t3tools/client-runtime/state/context-window";
 import type {
   OrchestrationV2ThreadTranscript,
-  ScopedThreadRef,
   ThreadContextBlock,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useDeferredValue, useEffect, useState } from "react";

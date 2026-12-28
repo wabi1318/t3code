@@ -71,12 +71,6 @@ export class DesktopIpcUntrustedSenderError extends Schema.TaggedError<DesktopIp
   }
 }
 
-export const DesktopIpcError = Schema.Union([
-  DesktopIpcRegistrationError,
-  DesktopIpcUnregistrationError,
-]);
-export type DesktopIpcError = typeof DesktopIpcError.Type;
-
 export interface DesktopIpcMethod<E, R> {
   readonly channel: string;
   readonly mainOnly?: boolean;

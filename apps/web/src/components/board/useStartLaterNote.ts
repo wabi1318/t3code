@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, useMessages } from "gt-react";
 

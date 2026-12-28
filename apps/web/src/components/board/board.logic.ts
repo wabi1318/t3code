@@ -11,13 +11,10 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import {
-  CommandId,
-  type MessageId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { type ServerProvider } from "@t3tools/contracts/server";
 
 import { threadHasStarted } from "../../lib/chatThreadActions";
 

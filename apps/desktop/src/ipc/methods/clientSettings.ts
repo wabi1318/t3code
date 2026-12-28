@@ -1,4 +1,4 @@
-import { ClientSettingsSchema } from "@t3tools/contracts";
+import { ClientSettingsSchema } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -7,6 +7,7 @@ import { applyLanguage } from "../../i18n/messages.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
+import * as DesktopTray from "../../window/DesktopTray.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -27,6 +28,7 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.clientSettings.set")(function* (settings, event) {
     const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
     const snapShot = yield* DesktopSnapShot.DesktopSnapShot;
+    const tray = yield* DesktopTray.DesktopTray;
     yield* clientSettings.set(settings);
     // Each window keeps its own copy and saves all of it, so the others must reload first.
     if (event !== undefined) {
@@ -36,6 +38,7 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
       );
     }
     yield* snapShot.configure(settings);
+    yield* tray.configure(settings.keepRunningInTray);
     yield* applyLanguage(settings.language);
   }),
 });

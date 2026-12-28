@@ -1,6 +1,6 @@
 import { GTProvider, useGT, useLocale, useMessages } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   ChevronRightIcon,
