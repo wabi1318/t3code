@@ -1,14 +1,22 @@
 name: CI rerun on label
 
 # Adding the `ci:rerun` label to a pull request re-runs the failed and cancelled
-# jobs of its latest CI run, then removes the label so it can be added again.
-# A separate workflow keeps CI's own triggers and concurrency as they are: a
-# `labeled` trigger on CI would cancel the running CI whenever any label is added.
+# jobs of its latest pull_request CI run, then removes the label so it can be
+# added again. A separate workflow keeps CI's own triggers and concurrency as
+# they are: a `labeled` trigger on CI would cancel the running CI whenever any
+# label is added.
+# Pull requests from forks get a read-only token on `pull_request`, so this only
+# works for branches in this repository, which is all this fork uses. Do not move
+# it to `pull_request_target` without keeping it free of any checkout of the head.
 on:
   pull_request:
     types: [labeled]
 
 permissions: {}
+
+concurrency:
+  group: ci-rerun-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   rerun:
@@ -27,10 +35,22 @@ jobs:
     steps:
       - name: Re-run failed jobs of the latest CI run
         run: |
-          run_id="$(gh run list --workflow ci.yml --commit "$HEAD_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-          if [ -z "$run_id" ]; then
-            echo "::error::No CI run found for $HEAD_SHA"
+          run="$(gh run list --workflow ci.yml --event pull_request --commit "$HEAD_SHA" --limit 1 \
+            --json databaseId,status,conclusion --jq '.[0] // empty')"
+          if [ -z "$run" ]; then
+            echo "::error::No pull_request CI run found for $HEAD_SHA"
             exit 1
+          fi
+          run_id="$(jq -r '.databaseId' <<< "$run")"
+          status="$(jq -r '.status' <<< "$run")"
+          conclusion="$(jq -r '.conclusion' <<< "$run")"
+          if [ "$status" != "completed" ]; then
+            echo "::notice::CI run $run_id is still $status; add the label again once it finishes."
+            exit 0
+          fi
+          if [ "$conclusion" = "success" ]; then
+            echo "::notice::CI run $run_id already passed; nothing to re-run."
+            exit 0
           fi
           gh run rerun "$run_id" --failed
 
