@@ -265,6 +265,8 @@ describe("sidebar drag projection", () => {
         marker("active-placeholder"),
         thread("a1", "active"),
         thread("a2", "active"),
+        marker("later-header"),
+        thread("l", "later"),
         marker("snoozed-header"),
         thread("z", "snoozed"),
         settledHeader,
@@ -275,10 +277,14 @@ describe("sidebar drag projection", () => {
         items,
         settledOrder: ["z", "s"],
         settledExpanded: true,
+        laterThreadCount: 1,
         snoozedThreadCount: 1,
       };
       const reordered = preview(input, active, over);
       expect([...reordered.values()].some((transform) => transform?.y !== 0)).toBe(true);
+      // A move within Active leaves the shelves below it where they are.
+      for (const id of [sidebarMarkerId("later-header"), "l", sidebarMarkerId("snoozed-header")])
+        expect(reordered.get(id)).toEqual(stationary);
 
       const restored = preview({ ...input, enabled: false }, active, over);
       for (const transform of restored.values()) expect(transform).toEqual(stationary);

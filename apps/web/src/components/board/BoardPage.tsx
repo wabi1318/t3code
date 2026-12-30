@@ -22,12 +22,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
@@ -44,7 +41,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useComposerDraftStore, usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { isElectron } from "../../env";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
@@ -54,12 +51,14 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import {
+  readThreadShell,
   useDelegatedUnderParent,
   useHiddenThreadKeys,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
 } from "../../state/entities";
+import { useEnvironmentProviders } from "../../state/environments";
 import { environmentIdsKey } from "../../state/environmentAtomList";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSessionStatesAtom, sessionHasScope } from "../../state/session";
@@ -82,12 +81,15 @@ import {
   matchesBoardQuery,
   partitionBoardThreads,
   resolveBoardStartTarget,
+  threadNotStarted,
+  threadSupportsCompaction,
   type BoardColumn,
   type BoardStartProject,
   type BoardStartTarget,
 } from "./board.logic";
 import { boardChatDrafts, boardNoteDrafts } from "./boardDrafts";
 import { useSaveBoardNote } from "./useSaveBoardNote";
+import { useStartLaterNote } from "./useStartLaterNote";
 import { useStartBoardChat, type BoardChatStart } from "./useStartBoardChat";
 
 export interface BoardSearch {
@@ -167,7 +169,7 @@ function partitionBoard(input: {
   );
 }
 
-function toastActionFailure(title: string, error: unknown) {
+function toastActionFailure(title: string, error: unknown, m: MessageResolver) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -219,6 +221,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const gt = useGT();
   const messages = useMessages();
+  const m = messages;
   const shells = useQuietThreadShells();
   // As in the sidebar: a thread this client is launching is under way, not finished work.
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -238,14 +241,23 @@ export function BoardPage() {
   const serverConfigs = useServerConfigs();
   const hiddenThreadKeys = useHiddenThreadKeys();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
+  const providersByEnvironment = useEnvironmentProviders();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const nowMinute = useNowMinute();
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const inboxVersion = useSyncExternalStore(boardInbox.subscribe, boardInbox.getSnapshot);
-  const { settleThread, snoozeThread, unsnoozeThread } = useThreadActions();
+  const { settleThread, snoozeThread, snoozeAfterCompaction, unsnoozeThread } = useThreadActions();
+  const laterPendingRef = useRef<Set<string>>(new Set());
+  const [laterPendingKeys, setLaterPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const markLaterPending = (key: string, pending: boolean) => {
+    if (pending) laterPendingRef.current.add(key);
+    else laterPendingRef.current.delete(key);
+    setLaterPendingKeys(new Set(laterPendingRef.current));
+  };
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const startBoardChat = useStartBoardChat();
   const saveBoardNote = useSaveBoardNote();
+  const startLaterNote = useStartLaterNote();
   const connectedEnvironmentIds = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const pagingKey = `${search.project ?? ""}\n${search.q ?? ""}`;
   const [paging, setPaging] = useState<{
@@ -354,6 +366,7 @@ export function BoardPage() {
     });
   const openFullThread = (ref: ScopedThreadRef) =>
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  const startNote = (ref: ScopedThreadRef) => startLaterNote(ref, () => openFullThread(ref));
   const closeChat = () =>
     showInPane({ chatEnvironmentId: undefined, chatThreadId: undefined, newChat: undefined });
   const openNewChat = () => {
@@ -478,21 +491,53 @@ export function BoardPage() {
   const settle = (ref: ScopedThreadRef) =>
     void settleThread(ref).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to settle thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to settle thread")), squashAtomCommandFailure(result), m);
       }
     });
   const snooze = (ref: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) =>
     void snoozeThread(ref, preset.snoozedUntil).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result), m);
       }
     });
-  const setAsideForLater = (ref: ScopedThreadRef) =>
-    snooze(ref, { snoozedUntil: INDEFINITE_SNOOZE_UNTIL });
+  const setAsideForLater = (ref: ScopedThreadRef) => {
+    const key = scopedThreadKey(ref);
+    if (laterPendingRef.current.has(key)) return;
+    const thread = readThreadShell(ref);
+    const project =
+      thread === null
+        ? null
+        : (projectByKey.get(projectKeyOf(thread.environmentId, thread.projectId)) ?? null);
+    const compactFirst =
+      thread !== null &&
+      !threadNotStarted(thread) &&
+      connectedEnvironmentIds.includes(ref.environmentId) &&
+      threadSupportsCompaction({
+        thread,
+        project,
+        providers: providersByEnvironment.get(ref.environmentId) ?? [],
+      });
+    if (!compactFirst) {
+      snooze(ref, { snoozedUntil: INDEFINITE_SNOOZE_UNTIL });
+      return;
+    }
+    markLaterPending(key, true);
+    void snoozeAfterCompaction(ref, INDEFINITE_SNOOZE_UNTIL)
+      .then((result) => {
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          toastActionFailure(
+            m(msg("Failed to snooze thread")),
+            squashAtomCommandFailure(result),
+            m,
+          );
+        }
+      })
+      .finally(() => markLaterPending(key, false));
+  };
   const wake = (ref: ScopedThreadRef) =>
     void unsnoozeThread(ref).then((result) => {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastActionFailure(m(msg("Failed to wake thread")), squashAtomCommandFailure(result));
+        toastActionFailure(m(msg("Failed to wake thread")), squashAtomCommandFailure(result), m);
       }
     });
 
@@ -650,7 +695,9 @@ export function BoardPage() {
                             onSettle={settle}
                             onSnooze={snooze}
                             onLater={setAsideForLater}
+                            laterPending={laterPendingKeys.has(scopedThreadKey(ref))}
                             onWake={wake}
+                            onStart={startNote}
                           />
                         );
                       })

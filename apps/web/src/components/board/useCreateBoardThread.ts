@@ -7,21 +7,18 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type {
-  ModelSelection,
-  RuntimeMode,
-  ScopedThreadRef,
-  ServerSettings,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   resolveNewThreadEnvMode,
   resolveProjectSettings,
   resolveSendEnvMode,
 } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { newThreadId } from "~/lib/utils";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { readSavedT3ProjectFile } from "../../lib/t3ProjectFileDefaults";
@@ -45,7 +42,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 export type ReportBoardThreadFailure = (description?: string) => void;
 
 // The same bound as the project file read, so a host that stops answering fails the same way.
-const GIT_STATUS_WAIT_MS = 5_000;
+export const GIT_STATUS_WAIT_MS = 5_000;
 
 export interface CreatedBoardThread {
   readonly threadRef: ScopedThreadRef;
@@ -58,7 +55,7 @@ export interface CreatedBoardThread {
  * Whether the project's new threads start in a worktree, which only a new thread's own composer
  * sets up. A project file that could not be read may ask for one, so it counts as a yes.
  */
-async function newThreadsUseWorktree(
+export async function newThreadsUseWorktree(
   project: EnvironmentProject,
   serverSettings: ServerSettings,
   newProjectsRoot: string | null | undefined,
@@ -150,6 +147,7 @@ export function reportBoardCommandFailure<A, E>(
  * new thread there would get.
  */
 export function useCreateBoardThread() {
+  const m = useMessages();
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,

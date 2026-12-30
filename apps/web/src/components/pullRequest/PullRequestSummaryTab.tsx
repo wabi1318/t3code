@@ -5,17 +5,18 @@ import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import { holdLinkedNodeInView, holdScrollTop } from "./holdLinkedNodeInView";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { workflowRunsAboutPullRequest } from "@t3tools/client-runtime/workflows";
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  type EnvironmentId,
   type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
   type PullRequestConversationThread,
-  type ScopedThreadRef,
   pullRequestConversationThreads,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,
@@ -42,7 +43,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { type MessageResolver } from "~/i18n/messages";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -87,7 +88,6 @@ import {
 import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
 import {
   filterPullRequestConversationItems,
-  isPullRequestCommentFinished,
   latestPullRequestReviewOutcomes,
   orderPullRequestComments,
   pagePullRequestConversationItems,
@@ -118,6 +118,7 @@ import {
   pullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { PullRequestReactionBar } from "./PullRequestReactions";
+import { isGitLabApprovalWithdrawal } from "@t3tools/client-runtime/pull-request-activity-filter";
 import { canReactPullRequestComment } from "@t3tools/client-runtime/pull-request-reactions";
 import { PullRequestResolveThreadButton } from "./PullRequestResolveThreadButton";
 import { PullRequestConversationGhost } from "./PullRequestGhosts";
@@ -447,19 +448,14 @@ const openSections = new LRUCache<boolean>(256, 64 * 1024);
 
 export function PullRequestSection({
   title,
-  name,
   openKey,
-  defaultOpen = true,
   keepMounted = false,
   revealCount = 0,
   actions,
   children,
 }: {
   title: string;
-  /** Stable key for links that reveal this section, since the title is translated. */
-  name?: string;
   openKey?: string;
-  defaultOpen?: boolean;
   keepMounted?: boolean;
   /** Reopens the section each time a link reveals it. */
   revealCount?: number;
@@ -468,7 +464,7 @@ export function PullRequestSection({
 }) {
   // A reveal opens at once: the opening animation would move what was just scrolled to.
   const [open, setOpen] = useState<boolean | "revealed">(() =>
-    openKey === undefined ? defaultOpen : (openSections.get(openKey) ?? defaultOpen),
+    openKey === undefined ? true : (openSections.get(openKey) ?? true),
   );
   const [seenRevealCount, setSeenRevealCount] = useState(0);
   if (revealCount !== seenRevealCount) {
@@ -503,7 +499,7 @@ export function PullRequestSection({
       open={open !== false}
       onOpenChange={setOpenWithScrollAnchor}
       render={<section aria-label={title} />}
-      data-pull-request-summary-section={name ?? ""}
+      data-pull-request-summary-section=""
     >
       <div
         ref={headingRef}
@@ -675,7 +671,7 @@ function PullRequestChecks({
   const openCheck = (url: string) => {
     void openLink(url).catch((error: unknown) => {
       console.error(error);
-      toastManager.add({ type: "error", title: m(msg("Unable to open check details")) });
+      toastManager.add({ type: "error", title: resolve(msg("Unable to open check details")) });
     });
   };
 
@@ -751,8 +747,6 @@ interface ConversationTabProps {
   threadRef: ScopedThreadRef | null;
   reference: PullRequestRef;
   detail: PullRequestDetailView;
-  pendingFinding?: string | null;
-  onFixFinding?: (finding: PullRequestFinding) => void;
   onRefresh: () => void;
 }
 
@@ -766,13 +760,9 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   detail,
   requestedReviewers,
   observedAt,
+  activityPending,
   onShowUnresolved,
-  checksStale = false,
-  pendingFinding,
-  fixCheckLabel: requestedFixCheckLabel,
-  onFixFinding,
   onRefresh,
-  onRefreshChecks = onRefresh,
 }: ConversationTabProps & {
   /** A clicked link to scroll to, until onRevealSettled reports it shown. */
   revealUrl?: string | undefined;
@@ -781,10 +771,8 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   requestedReviewers?: PullRequestDetailView["reviewers"] | undefined;
   /** When the detail was last read; the detail itself keeps its older stamp across refreshes. */
   observedAt: number | undefined;
-  checksStale?: boolean;
-  fixCheckLabel?: string;
+  activityPending: boolean;
   onShowUnresolved: () => void;
-  onRefreshChecks?: () => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -795,7 +783,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const unresolvedCount = pullRequestConversationThreads(detail).filter(
     (thread) => !thread.isResolved && thread.comments.length > 0,
   ).length;
-  const reviewOutcomes = latestPullRequestReviewOutcomes(detail.comments, detail.commits);
+  const reviewOutcomes = latestPullRequestReviewOutcomes(detail);
   // Host login casing varies; normalize to preserve verdicts and deduplicate reviewers.
   const outcomeByLogin = new Map(
     reviewOutcomes.flatMap((entry) =>
@@ -920,7 +908,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     const saved = result._tag === "Success";
     setDescriptionDraft((draft) => settleDescriptionSave(draft, key, saved));
     if (!saved) {
-      toastManager.add({ type: "error", title: m(msg("Could not save the description")) });
+      toastManager.add({ type: "error", title: resolve(msg("Could not save the description")) });
     }
     if (descriptionSavesRunning.current === 0) onRefresh();
     return saved;
@@ -950,7 +938,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
               {reviewerEntries.length === 0 && !detail.reviewDecision ? (
                 <span className="text-muted-foreground">
-                  <T context="no reviewers">None</T>
+                  {activityPending ? "…" : <T context="no reviewers">None</T>}
                 </span>
               ) : (
                 reviewerEntries.map(({ key, actor, outcome, stale }) => (
@@ -969,7 +957,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                           {pullRequestReviewOutcomeStaleLabel(outcome, resolve)}
                         </span>
                       ) : (
-                        <PullRequestReviewOutcomeBadge outcome={outcome} />
+                        <PullRequestReviewOutcomeBadge outcome={outcome} historical={false} />
                       ))}
                     {actor && outstanding ? (
                       outstanding.has(reviewerKey(actor.login)) ? (
@@ -1048,20 +1036,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             </PullRequestMetaRow>
           ) : null}
         </div>
-        <WorkflowRunsAbout
-          environmentId={environmentId}
-          item={{
-            subject: detail.url,
-            pullRequest: {
-              projectId: reference.projectId,
-              repository: reference.repository,
-              number: reference.number,
-              host:
-                reference.host ??
-                (URL.canParse(detail.url) ? new URL(detail.url).hostname : undefined),
-            },
-          }}
-        />
+        <WorkflowRunsAbout item={workflowRunsAboutPullRequest(reference, detail.url)} />
       </section>
 
       <PullRequestSection
@@ -1120,24 +1095,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           )}
         </div>
       </PullRequestSection>
-
-      <PullRequestSection
-        key={`checks:${detail.url}`}
-        openKey={`${viewKey}:checks`}
-        title={gt({ context: "CI checks section" })`Checks`}
-        name="checks"
-        defaultOpen={false}
-      >
-        <PullRequestChecks
-          threadRef={threadRef}
-          checks={detail.checks}
-          checksStale={checksStale}
-          pendingFinding={pendingFinding}
-          fixCheckLabel={requestedFixCheckLabel}
-          onFixFinding={onFixFinding}
-          onRefreshChecks={onRefreshChecks}
-        />
-      </PullRequestSection>
     </div>
   );
 });
@@ -1160,6 +1117,8 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
 }: ConversationTabProps & {
   activityPending: boolean;
   activityError: string | null;
+  pendingFinding?: string | null;
+  onFixFinding?: (finding: PullRequestFinding) => void;
   fixFindingLabel?: string;
   onAddToChat?: (subject: PullRequestChatSubject) => void;
   unresolvedOnly: boolean;
@@ -1254,7 +1213,7 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
       });
       setCommentSaving(false);
       if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: m(msg("Could not save the comment")) });
+        toastManager.add({ type: "error", title: resolve(msg("Could not save the comment")) });
         return;
       }
       setEditingCommentId(null);
@@ -1326,7 +1285,10 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
             <CommentIdentity comment={comment} detail={detail} threadRef={threadRef} />
             {outcome ? (
-              <PullRequestReviewOutcomeBadge outcome={outcome} />
+              <PullRequestReviewOutcomeBadge
+                outcome={outcome}
+                historical={comment.approvalConfirmed === false}
+              />
             ) : comment.reviewState ? (
               <span>{reviewStateLabel(comment.reviewState, resolve)}</span>
             ) : null}
@@ -1382,7 +1344,11 @@ export const PullRequestCommentsTab = memo(function PullRequestCommentsTab({
       item.kind === "thread" && item.hasMoreReplies ? (
         <PullRequestMoreReplies {...item} threadRef={threadRef} />
       ) : null;
-    if (isPullRequestCommentFinished(comment, thread)) {
+    if (
+      thread?.isResolved ||
+      (pullRequestReviewOutcome(comment.reviewState) === "dismissed" &&
+        !isGitLabApprovalWithdrawal(comment, detail.provider))
+    ) {
       const chat = chatSubject(comment, thread);
       return (
         <CollapsedComment

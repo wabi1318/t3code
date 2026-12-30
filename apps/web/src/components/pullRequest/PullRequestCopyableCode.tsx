@@ -11,22 +11,17 @@ export function PullRequestCopyableCode({
   copyLabel,
   copiedLabel,
   className,
-  tooltipSide = "top",
-  onError,
 }: {
   readonly value: string;
   readonly target: ClipboardTarget;
   readonly copyLabel: string;
   readonly copiedLabel: string;
   readonly className?: string;
-  readonly tooltipSide?: "top" | "bottom";
-  readonly onError?: (error: Error) => void;
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target,
     timeout: 1600,
-    ...(onError ? { onError } : {}),
   });
   return (
     <Tooltip>
@@ -61,7 +56,7 @@ export function PullRequestCopyableCode({
           <T>Copied</T>
         </span>
       </TooltipTrigger>
-      <TooltipPopup variant="code" side={tooltipSide}>
+      <TooltipPopup variant="code" side="top">
         {`${isCopied ? gt`Copied` : copyLabel}: ${value}`}
       </TooltipPopup>
     </Tooltip>

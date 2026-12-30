@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ManagedPolicyLimits } from "@t3tools/contracts";
+import type { ManagedPolicyLimits } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
 import * as Duration from "effect/Duration";
@@ -169,7 +169,7 @@ describe("pickFolder", () => {
   const pick = (
     targetEnvironmentId: string,
     selectedFolder: string,
-    { wslOnly = false, instances = [defaultWslInstance] } = {},
+    { wslOnly = false, instances = [defaultWslInstance], wslInstalled = true } = {},
   ) =>
     pickFolder.handler({ targetEnvironmentId }).pipe(
       Effect.provide(
@@ -191,6 +191,7 @@ describe("pickFolder", () => {
           // Debian became the Windows default after wsl:default started on Ubuntu.
           DesktopWslEnvironment.layerTest({
             isAvailable: true,
+            recheckAvailability: () => wslInstalled,
             distros: [
               { name: "Ubuntu", isDefault: false, version: 2 },
               { name: "Debian", isDefault: true, version: 2 },
@@ -224,6 +225,8 @@ describe("pickFolder", () => {
         yield* pick("wsl:Ubuntu", "\\\\wsl$\\Ubuntu\\tmp\\demo", primaryOnly),
         "/tmp/demo",
       );
+      // WSL uninstalled while the picker still targets it: no dialog, and no wsl.exe behind it.
+      assert.isNull(yield* pick("wsl:default", debian, { wslInstalled: false }));
     }),
   );
 });

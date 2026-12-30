@@ -1,9 +1,10 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import type { OpenPreviewMutation } from "./browser/openFileInPreview";
 import type { ClosedView, ClosedViewEntry } from "./closedViewStore";
 import { openPreviewSession } from "./components/preview/openPreviewSession";
 import {
+  openPanelInPlace,
   rightPanelHostRef,
   type RightPanelSurface,
   selectThreadRightPanelState,
@@ -87,6 +88,7 @@ export function issuesSearchForRestore<S extends object>(
   };
 }
 
+/** Opens the view where it was and leaves the user in place: going there is the caller's. */
 export async function reopenClosedView(
   view: ClosedView,
   options: {
@@ -111,15 +113,24 @@ export async function reopenClosedView(
         : { colorScheme: view.snapshot.colorScheme }),
     });
     if (result._tag === "Failure") return false;
-    panels.openBrowser(ref, result.value.tabId);
+    openPanelInPlace(() => panels.openBrowser(ref, result.value.tabId));
     return true;
   }
+  return openPanelInPlace(() => reopenPanelTab(view, options.workspaceAvailable));
+}
+
+function reopenPanelTab(
+  view: Extract<ClosedView, { kind: "panel-tab" }>,
+  workspaceAvailable: boolean,
+): boolean {
+  const panels = useRightPanelStore.getState();
+  const ref = view.threadRef;
   const surface = view.surface;
   if (
-    !options.workspaceAvailable &&
+    !workspaceAvailable &&
     (surface.kind === "files" ||
       surface.kind === "work-timeline" ||
-      (surface.kind === "file" && !surface.attachment))
+      (surface.kind === "file" && !surface.attachment && !surface.pullRequestFile))
   )
     return false;
   switch (surface.kind) {
@@ -129,6 +140,7 @@ export async function reopenClosedView(
       break;
     case "file":
       if (surface.attachment) panels.openAttachment(ref, surface.attachment);
+      else if (surface.pullRequestFile) panels.openPullRequestFile(ref, surface.pullRequestFile);
       else {
         panels.openFile(ref, surface.relativePath, surface.revealLine ?? undefined);
         if (typeof surface.folderTrail === "string") {
@@ -150,7 +162,7 @@ export async function reopenClosedView(
     case "device":
       if (surface.target) {
         panels.openDevice(ref, surface.target);
-        if (surface.title) panels.renameDevice(ref, surface.id, surface.title);
+        if (surface.title) panels.renameDevice(ref, surface.id, surface.title, surface.title);
       } else panels.open(ref, "device");
       break;
     case "pull-request":

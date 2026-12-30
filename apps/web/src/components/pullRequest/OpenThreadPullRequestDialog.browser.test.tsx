@@ -36,8 +36,6 @@ const PR_ONE: ThreadOpenPullRequestOption = {
   url: "https://github.com/acme/repo/pull/10",
   state: "open",
   isDraft: false,
-  source: "created",
-  isCurrent: true,
 };
 
 const PR_TWO: ThreadOpenPullRequestOption = {
@@ -48,8 +46,6 @@ const PR_TWO: ThreadOpenPullRequestOption = {
   url: "https://github.com/acme/repo/pull/11",
   state: "merged",
   isDraft: false,
-  source: "created",
-  isCurrent: false,
 };
 
 it("opens a single thread PR directly without showing the picker dialog", async () => {

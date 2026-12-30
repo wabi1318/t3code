@@ -5,30 +5,30 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { RightPanelTabs } from "../RightPanelTabs";
 import { WorkTimelineBody } from "./WorkTimelinePanel";
-import { projectThreadTimeline } from "./WorkTimelinePanel.logic";
 
 const noop = () => {};
 
 it("shows an empty thread without inventing tasks", async () => {
-  await using screen = await render(
-    <WorkTimelineBody workspaceRoot="/work/empty" snapshot={projectThreadTimeline([])} />,
-    { router: false },
-  );
+  await using screen = await render(<WorkTimelineBody items={[]} />, {
+    router: false,
+  });
   await expect.element(screen.getByText("0%", { exact: true })).not.toBeInTheDocument();
-  await expect.element(screen.getByText("No tasks yet.", { exact: true }).first()).toBeVisible();
+  await expect
+    .element(screen.getByText("まだタスクがありません。", { exact: true }).first())
+    .toBeVisible();
 });
 
 it("shows running work without a percent", async () => {
   await using screen = await render(
     <WorkTimelineBody
-      workspaceRoot="/work/demo"
-      snapshot={projectThreadTimeline([
+      items={[
         {
           type: "command_execution",
           id: "cmd",
-          title: "Format the panel",
+          detail: `/bin/zsh -lc "cd /work && rg -n -g '*.tsx' 'task tree' src"`,
           activityStatus: "running",
         },
         {
@@ -38,16 +38,18 @@ it("shows running work without a percent", async () => {
           activityStatus: "completed",
           changes: [{ operation: "edit", path: "/work/threadWorkTimeline.ts" }],
         },
-      ])}
+      ]}
     />,
     { router: false },
   );
 
-  await expect.element(screen.getByText("1 running", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("In progress", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Format the panel", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("1 件実行中", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("進行中", { exact: true })).toBeVisible();
   await expect
-    .element(screen.getByText("Edited threadWorkTimeline.ts", { exact: true }))
+    .element(screen.getByText("ファイル内で「task tree」を検索", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("threadWorkTimeline.ts を編集", { exact: true }))
     .toBeVisible();
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
   await expect.element(screen.getByText("%", { exact: true })).not.toBeInTheDocument();
@@ -56,8 +58,7 @@ it("shows running work without a percent", async () => {
 it("draws a child under its parent and lists every edited file", async () => {
   await using screen = await render(
     <WorkTimelineBody
-      workspaceRoot="/work/demo"
-      snapshot={projectThreadTimeline([
+      items={[
         {
           type: "command_execution",
           id: "parent",
@@ -81,12 +82,12 @@ it("draws a child under its parent and lists every edited file", async () => {
             { operation: "edit", path: "/work/WorkTimelinePanel.tsx" },
           ],
         },
-      ])}
+      ]}
     />,
     { router: false },
   );
 
-  await expect.element(screen.getByText("Edited 2 files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("2 ファイルを編集", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("threadWorkTimeline.ts", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("WorkTimelinePanel.tsx", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Parallel", { exact: true })).not.toBeInTheDocument();
@@ -101,14 +102,10 @@ it("shows the clock and a bracket when commands overlap", async () => {
   const lintEnd = "2026-11-15T11:40:30.000Z";
   const fmtStart = "2026-11-15T11:39:10.000Z";
   const fmtEnd = "2026-11-15T11:39:50.000Z";
-  const clock = (iso: string) => {
-    const date = new Date(iso);
-    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  };
+  const clock = (iso: string) => formatShortTimestamp(iso, "locale");
   await using screen = await render(
     <WorkTimelineBody
-      workspaceRoot="/work/demo"
-      snapshot={projectThreadTimeline([
+      items={[
         {
           type: "command_execution",
           id: "lint",
@@ -128,33 +125,33 @@ it("shows the clock and a bracket when commands overlap", async () => {
           startedAt: DateTime.makeUnsafe(fmtStart),
           completedAt: DateTime.makeUnsafe(fmtEnd),
         },
-      ])}
+      ]}
     />,
     { router: false },
   );
 
-  const lint = screen.getByText("Lint files", { exact: true }).element().closest("li");
-  const fmt = screen.getByText("Format files", { exact: true }).element().closest("li");
+  const lint = screen.getByText("ファイルの lint を実行", { exact: true }).element().closest("li");
+  const fmt = screen.getByText("ファイルを整形", { exact: true }).element().closest("li");
   expect(fmt?.getAttribute("data-concurrent")).toBe("first");
   expect(lint?.getAttribute("data-concurrent")).toBe("last");
   await expect
     .element(screen.getByText(`${clock(lintStart)}–${clock(lintEnd)}`, { exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText("vp fmt src", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Format files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("ファイルを整形", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Parallel", { exact: true })).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Hide the rows that ran together" }))
     .not.toBeInTheDocument();
 
-  const lintCommand = screen.getByRole("button", { name: /Lint files/ });
+  const lintCommand = screen.getByRole("button", { name: /ファイルの lint を実行/ });
   expect(lintCommand.element().getAttribute("aria-expanded")).toBe("false");
   expect(lintCommand.element().querySelector("p")?.className).toContain("truncate");
   await lintCommand.click();
-  const opened = screen.getByRole("button", { name: /Lint files/ });
+  const opened = screen.getByRole("button", { name: /ファイルの lint を実行/ });
   expect(opened.element().getAttribute("aria-expanded")).toBe("true");
   expect(opened.element().querySelector("p")?.className).not.toContain("truncate");
-  await expect.element(screen.getByText("Format files", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("ファイルを整形", { exact: true })).toBeVisible();
 });
 
 it("opens the timeline from the surface list", async () => {

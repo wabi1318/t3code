@@ -3,6 +3,11 @@ import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { dismissContextMenu } from "../contextMenuFallback";
 import { useRightPanelStore } from "../rightPanelStore";
 import { threadPopoutWindow } from "../threadPopoutStore";
+import {
+  isElementOfAnyWindow,
+  isHTMLElementOfAnyWindow,
+  isShadowRootOfAnyWindow,
+} from "./ownerWindow";
 
 const AREA_SELECTOR = "[data-workspace-area]";
 // Excludes non-modal notifications and non-dialog popups; recovery focuses only open dialogs.
@@ -33,7 +38,7 @@ function workspaceArea(element: Element): HTMLElement | null {
   const area = element.closest<HTMLElement>(AREA_SELECTOR);
   if (area) return area;
   const root = element.getRootNode();
-  return root instanceof ShadowRoot ? workspaceArea(root.host) : null;
+  return isShadowRootOfAnyWindow(root) ? workspaceArea(root.host) : null;
 }
 
 function isWorkspaceElementVisible(element: HTMLElement): boolean {
@@ -48,8 +53,8 @@ function isWorkspaceElementVisible(element: HTMLElement): boolean {
   if (style.display === "none" || style.visibility === "hidden") return false;
   const root = element.getRootNode();
   if (
-    root instanceof ShadowRoot &&
-    root.host instanceof HTMLElement &&
+    isShadowRootOfAnyWindow(root) &&
+    isHTMLElementOfAnyWindow(root.host) &&
     !isWorkspaceElementVisible(root.host)
   )
     return false;
@@ -129,12 +134,18 @@ export function createWorkspaceFocusController(doc: Document) {
     keyboardArea = target;
     target.setAttribute("data-workspace-keyboard-focus", "");
   };
+  let busyRecovery: MutationObserver | undefined;
+  const cancelBusyRecovery = () => {
+    busyRecovery?.disconnect();
+    busyRecovery = undefined;
+  };
   const remember = (event: FocusEvent) => {
+    cancelBusyRecovery();
     if (event.target !== keyboardArea) unmarkKeyboardArea();
     // Window activation refocuses the same element; only focus arriving from elsewhere counts.
     const arrived = event.target !== previousTarget;
     previousTarget = event.target;
-    if (!(event.target instanceof HTMLElement)) return;
+    if (!isHTMLElementOfAnyWindow(event.target)) return;
     const area = workspaceArea(event.target);
     if (!area?.dataset.workspaceArea) return;
     if (arrived && standsInFor(event.target, area)) markKeyboardArea(event.target);
@@ -142,8 +153,8 @@ export function createWorkspaceFocusController(doc: Document) {
     const key = area.dataset.workspaceFocusKey ?? lastArea;
     lastFocused.delete(key);
     // Custom file trees retarget focusin to their nonfocusable shadow host.
-    const target = event.composedPath().find((element) => element instanceof HTMLElement);
-    lastFocused.set(key, target instanceof HTMLElement ? target : event.target);
+    const target = event.composedPath().find(isHTMLElementOfAnyWindow);
+    lastFocused.set(key, target ?? event.target);
     // Surface history must not retain an unbounded number of detached panel trees.
     if (lastFocused.size > 64) lastFocused.delete(lastFocused.keys().next().value!);
   };
@@ -215,7 +226,7 @@ export function createWorkspaceFocusController(doc: Document) {
       if (!target) continue;
       target.focus({ preventScroll: true });
       const root = target.getRootNode();
-      const active = root instanceof ShadowRoot ? root.activeElement : doc.activeElement;
+      const active = isShadowRootOfAnyWindow(root) ? root.activeElement : doc.activeElement;
       if (active === target || (active && target.contains(active))) {
         if (target !== area && !isConversation && !keepScroll) revealInScrollers(target);
         // Focusing the already focused area fires no focusin, as when F6 has nowhere else to go.
@@ -241,11 +252,23 @@ export function createWorkspaceFocusController(doc: Document) {
         : areas.find((element) => element.dataset.workspaceArea === name);
     if (!area) return false;
     const surface = area.querySelector<HTMLElement>("[data-right-panel-surface-content]");
+    const activeNodes = surface
+      ? Array.from(surface.childNodes).flatMap((node) =>
+          isElementOfAnyWindow(node) && node.hasAttribute("data-right-panel-kept-surface")
+            ? node.hasAttribute("inert")
+              ? []
+              : Array.from(node.childNodes)
+            : [node],
+        )
+      : null;
     // A lazy surface's Suspense fallback is empty. Wait for its content instead
     // of claiming focus on the tab strip before the useful controls mount.
-    if (surface && !surface.hasChildNodes()) return false;
+    if (activeNodes?.length === 0) return false;
     if (surface && !restore && !selector) {
-      const content = surface.querySelector<HTMLElement>("[data-file-preview-content]") ?? surface;
+      const content =
+        Array.from(surface.querySelectorAll<HTMLElement>("[data-file-preview-content]")).find(
+          isWorkspaceElementVisible,
+        ) ?? surface;
       const waitsForComposer =
         surface.dataset.rightPanelSurfaceKind === "thread" &&
         !surface.querySelector('[data-side-thread-composer="read-only"]');
@@ -277,7 +300,7 @@ export function createWorkspaceFocusController(doc: Document) {
       content.focus({ preventScroll: true });
       return doc.activeElement === content;
     }
-    if (!selector && surface?.contains(doc.activeElement)) return true;
+    if (!selector && activeNodes?.some((node) => node.contains(doc.activeElement))) return true;
     if (selector) {
       const target = area.querySelector<HTMLElement>(selector);
       if (!target || !isWorkspaceElementVisible(target)) return false;
@@ -362,7 +385,7 @@ export function createWorkspaceFocusController(doc: Document) {
   // returns to a remounted control, else its area, or the composer for a finished timeline prompt.
   const recover = (event: FocusEvent) => {
     const lost = event.target;
-    if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
+    if (!isHTMLElementOfAnyWindow(lost) || event.relatedTarget) return;
     const dialog = lost.closest<HTMLElement>(DIALOG_SELECTOR);
     const area = workspaceArea(lost);
     const areaName = area?.dataset.workspaceArea;
@@ -374,15 +397,25 @@ export function createWorkspaceFocusController(doc: Document) {
     // Removal fires focusout while the row is still laid out, so its list and place are known.
     const list = scrollingAncestors(lost)[0];
     const lostTop = lost.getBoundingClientRect().top;
-    requestAnimationFrame(() => {
+    const busy = lost.closest<HTMLElement>('[inert][aria-busy="true"]');
+    const attempt = () => {
+      // A requested area is still loading. Focus parked elsewhere would read as the user's
+      // choice, so recovery waits for the request to give up.
+      if (pending) {
+        deferredRecovery = attempt;
+        return;
+      }
       if (
         doc.activeElement !== doc.body ||
         !doc.hasFocus() ||
         // Scrolling swaps these out; focusing elsewhere would pull a screen reader's cursor along.
-        lost.closest("[inert][data-workspace-scroll-swap]") ||
-        (isWorkspaceElementVisible(lost) && !lost.matches(":disabled"))
+        lost.closest("[inert][data-workspace-scroll-swap]")
       )
         return;
+      if (isWorkspaceElementVisible(lost) && !lost.matches(":disabled")) {
+        if (busy) lost.focus({ preventScroll: true });
+        return;
+      }
       const remounted = Array.from(doc.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
         (element) =>
           inSameChat(element) &&
@@ -426,7 +459,21 @@ export function createWorkspaceFocusController(doc: Document) {
         // A dialog without a tabindex cannot take focus.
         if (doc.activeElement !== dialog) focus("content");
       }
+    };
+    if (!busy) {
+      requestAnimationFrame(attempt);
+      return;
+    }
+
+    // Saving a queued edit makes the editor inert. Wait for the save or unmount
+    // instead of focusing the wrapper and flashing its keyboard outline.
+    busyRecovery = new MutationObserver(() => {
+      if (busy.isConnected && busy.inert) return;
+      cancelBusyRecovery();
+      attempt();
     });
+    busyRecovery.observe(busy, { attributes: true, attributeFilter: ["inert"] });
+    busyRecovery.observe(doc.body, { childList: true, subtree: true });
   };
   doc.addEventListener("focusout", recover);
 
@@ -436,15 +483,14 @@ export function createWorkspaceFocusController(doc: Document) {
   let frame = 0;
   let deadline = 0;
   let cancelOnInput = false;
+  let deferredRecovery: (() => void) | undefined;
   const tryFocus = () => {
     if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
   };
-  const observer = new MutationObserver(() => {
-    tryFocus();
-    if (pending) schedule();
-  });
+  const observer = new MutationObserver(() => schedule());
   const cancelRequest = () => {
     pending = undefined;
+    deferredRecovery = undefined;
     cancelOnInput = false;
     observer.disconnect();
     cancelAnimationFrame(frame);
@@ -452,12 +498,12 @@ export function createWorkspaceFocusController(doc: Document) {
   };
   const schedule = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      tryFocus();
-    });
+    frame = requestAnimationFrame(tryFocus);
   };
   const request = (target: WorkspaceFocusTarget) => {
+    const recovery = deferredRecovery;
     cancelRequest();
+    deferredRecovery = recovery;
     pending = target;
     // The key or click that made the request may still be propagating.
     queueMicrotask(() => {
@@ -469,18 +515,30 @@ export function createWorkspaceFocusController(doc: Document) {
       attributes: true,
       attributeFilter: ["inert", "aria-hidden", "data-workspace-unavailable"],
     });
-    deadline = window.setTimeout(cancelRequest, 2000);
+    deadline = window.setTimeout(() => {
+      const recovery = deferredRecovery;
+      cancelRequest();
+      recovery?.();
+    }, 2000);
     schedule();
   };
   const onUserInput = () => {
-    if (cancelOnInput) cancelRequest();
+    cancelBusyRecovery();
+    if (!cancelOnInput) return;
+    const recovery = deferredRecovery;
+    cancelRequest();
+    // The key or click may move focus itself, and recovery must not get ahead of it.
+    if (recovery) requestAnimationFrame(recovery);
   };
   const onPointerDown = () => {
     unmarkKeyboardArea();
     onUserInput();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!cancelOnInput || !pending) return;
+    if (!cancelOnInput || !pending) {
+      onUserInput();
+      return;
+    }
     // A modifier pressed before the next chord (Shift before Shift+S) completes the pending focus.
     if (
       event.key === "Shift" ||
@@ -491,7 +549,7 @@ export function createWorkspaceFocusController(doc: Document) {
       tryFocus();
       return;
     }
-    cancelRequest();
+    onUserInput();
   };
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("keydown", onKeyDown, true);
@@ -505,6 +563,7 @@ export function createWorkspaceFocusController(doc: Document) {
     focusChat,
     request,
     dispose: () => {
+      cancelBusyRecovery();
       cancelRequest();
       unmarkKeyboardArea();
       doc.removeEventListener("focusin", remember);

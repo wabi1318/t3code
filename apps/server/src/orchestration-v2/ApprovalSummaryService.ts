@@ -1,17 +1,15 @@
+import { type RunId, type RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  isProviderTextGenerationCapable,
-  type ModelSelection,
   type OrchestrationV2SummarizeApprovalInput,
   type OrchestrationV2SummarizeApprovalResult,
   OrchestrationV2SummarizeApprovalError,
   type OrchestrationV2TurnItem,
-  ProviderDriverKind,
-  type RunId,
-  type RuntimeRequestId,
-  type ServerProvider,
-  type ServerSettings as ServerSettingsValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { isProviderTextGenerationCapable, type ServerProvider } from "@t3tools/contracts/server";
+import { type ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import type {
   CommandSummaryGenerationInput,
   CommandSummaryGenerationResult,

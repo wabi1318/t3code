@@ -1,9 +1,8 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as previewRuntime from "./browser/previewRuntime";
@@ -12,7 +11,9 @@ import { __setClientSettingsForTests } from "./hooks/useSettings";
 import { readThreadPreviewState, resetPreviewStateForTests } from "./previewStateStore";
 import { planNextReopen, type ReopenOwnerState, reopenClosedView } from "./reopenClosedView";
 import {
+  type PullRequestFileSource,
   selectThreadRightPanelState,
+  showPanelOnPage,
   type ThreadRightPanelState,
   useRightPanelStore,
 } from "./rightPanelStore";
@@ -70,6 +71,38 @@ describe("reopenClosedView", () => {
     ).toEqual([{ id: "work-timeline", kind: "work-timeline" }]);
   });
 
+  it("reopens a pull request file at its revision, not the workspace file", async () => {
+    const panels = useRightPanelStore.getState();
+    const source: PullRequestFileSource = {
+      environmentId: threadRef.environmentId,
+      url: null,
+      image: null,
+      input: {
+        projectId: ProjectId.make("project"),
+        repository: "owner/repo",
+        number: 7,
+        changeType: "change",
+        oldPath: "src/app.ts",
+        newPath: "src/app.ts",
+      },
+    };
+    panels.openPullRequestFile(threadRef, source);
+    const opened = selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      threadRef,
+    ).surfaces;
+    panels.closeSurface(threadRef, opened[0]!.id);
+    expect(
+      await reopenClosedView(useClosedViewStore.getState().entries[0]!, {
+        openPreview: vi.fn(),
+        workspaceAvailable: false,
+      }),
+    ).toBe(true);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).surfaces,
+    ).toEqual(opened);
+  });
+
   it.each([{ relativePath: "src/app.ts", line: 18, folderTrail: undefined }])(
     "restores the captured file or folder tab at '$relativePath'",
     async ({ relativePath, line, folderTrail }) => {
@@ -119,6 +152,24 @@ describe("reopenClosedView", () => {
       expect(openPreview).not.toHaveBeenCalled();
     },
   );
+
+  it("leaves going to the reopened view's thread to its caller, also from a workflow run", async () => {
+    let shown = 0;
+    using _page = {
+      [Symbol.dispose]: showPanelOnPage(threadRef, () => (shown += 1)),
+    };
+    const reopen = (view: Parameters<typeof reopenClosedView>[0]) =>
+      reopenClosedView(view, {
+        openPreview: vi.fn(async () => AsyncResult.success({ ...snapshot, tabId: "new-tab" })),
+        workspaceAvailable: true,
+      });
+    await reopen({ kind: "panel-tab", threadRef, surface: { id: "diff", kind: "diff" } });
+    await reopen({ kind: "browser", threadRef, snapshot });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).surfaces,
+    ).toHaveLength(2);
+    expect(shown).toBe(0);
+  });
 
   it("recreates a server browser tab with its saved URL, viewport, profile, zoom and appearance, then selects its new ID", async () => {
     using _runtime = vi.spyOn(previewRuntime, "previewRuntimeFor").mockReturnValue("server");

@@ -1,4 +1,5 @@
-import { SOURCE_CONTROL_MEDIA_ASSET, type ScopedThreadRef } from "@t3tools/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts/assets";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, LinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
