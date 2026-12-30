@@ -1,0 +1,39 @@
+name: CI rerun on label
+
+# Adding the `ci:rerun` label to a pull request re-runs the failed and cancelled
+# jobs of its latest CI run, then removes the label so it can be added again.
+# A separate workflow keeps CI's own triggers and concurrency as they are: a
+# `labeled` trigger on CI would cancel the running CI whenever any label is added.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run failed CI jobs
+    if: github.event.label.name == 'ci:rerun'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Re-run failed jobs of the latest CI run
+        run: |
+          run_id="$(gh run list --workflow ci.yml --commit "$HEAD_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run_id" ]; then
+            echo "::error::No CI run found for $HEAD_SHA"
+            exit 1
+          fi
+          gh run rerun "$run_id" --failed
+
+      - name: Remove the label
+        if: always()
+        run: gh pr edit "$PR_NUMBER" --remove-label "ci:rerun"
