@@ -1,0 +1,17 @@
+# Dependabotはセキュリティ修正だけを出し、1回分を1本のPRにまとめる。
+# 普段のバージョン更新は出さない（open-pull-requests-limit: 0）。
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    # .repos/ は読み取り専用の参照コードなので対象外にする。
+    exclude-paths:
+      - ".repos/**"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 0
+    groups:
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
