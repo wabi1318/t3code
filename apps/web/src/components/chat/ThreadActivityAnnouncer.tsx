@@ -170,6 +170,7 @@ export const ThreadActivityAnnouncer = memo(function ThreadActivityAnnouncer({
     step.waiting = { label, timer };
     // The next run takes the label over; after an unmount nothing is left to speak it.
     return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new locale or host must not replay an announcement
   }, [
     threadKey,
     status,

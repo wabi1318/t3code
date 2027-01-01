@@ -1,6 +1,6 @@
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
-import { defineConfig, normalizePath } from "vite-plus";
+import { defineConfig, normalizePath, type Rollup } from "vite-plus";
 import "vite-plus/test/config";
 
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
@@ -147,7 +147,8 @@ export default defineConfig({
                   supportsReactCompiler: true,
                 },
               });
-              if (result?.code) return { code: result.code, map: result.map };
+              if (result?.code)
+                return { code: result.code, map: result.map as Rollup.SourceMapInput };
             },
           },
         ],

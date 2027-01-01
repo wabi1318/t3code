@@ -188,6 +188,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const cite = props.onCite;
   // A render that never commits must not change what the committed text views cite.
   useLayoutEffect(() => {
+    // oxlint-disable-next-line react/immutability -- the group is a mutable box shared with the text views; it changes only after a commit
     group.parts = parts ?? [];
     group.cite = cite;
   }, [group, parts, cite]);
@@ -221,6 +222,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       {parts.map((part, index) =>
         part.kind === "image" ? (
           <View key={`img:${part.line}:${part.slot ?? 0}`} layout={IMAGE_PART_LAYOUT}>
+            {/* oxlint-disable-next-line react/immutability -- counts the images of this render in order; the count starts at 0 on every render */}
             {props.renderImage!(part.image, imageIndex++)}
           </View>
         ) : (

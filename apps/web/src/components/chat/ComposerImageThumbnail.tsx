@@ -36,6 +36,7 @@ export const ComposerImageThumbnail = memo(function ComposerImageThumbnail({
     const cached = readComposerImageThumbnail(file);
     if (file.size <= MAX_COMPRESSIBLE_SOURCE_BYTES && !isHeicImageFile(file) && !cached) {
       localUrl = URL.createObjectURL(file);
+      // oxlint-disable-next-line react/set-state-in-effect -- shows the local blob URL that this effect owns and revokes
       setPreview({ file, src: localUrl });
     }
     if (cached === undefined) {

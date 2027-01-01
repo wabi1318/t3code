@@ -423,6 +423,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Oxfmt 0.84 formats Astro files; keep their current hand-written layout.
+      "**/*.astro",
     ],
     sortPackageJson: {},
     overrides: [
